@@ -30,7 +30,6 @@ public final class OpenGlGpuTimeCapture {
     private static boolean unsupported;
     private static boolean recording;
     private static int activeSlot = -1;
-    private static int activeFrameIndex = -1;
     private static int droppedFrames;
     private static long generation;
     private static String backendStatus = ENABLED ? "waiting_for_capture" : "disabled";
@@ -77,7 +76,6 @@ public final class OpenGlGpuTimeCapture {
         GL33C.glQueryCounter(START_QUERIES[slot], GL33C.GL_TIMESTAMP);
         FRAME_INDICES[slot] = frameIndex;
         GENERATIONS[slot] = generation;
-        activeFrameIndex = frameIndex;
         activeSlot = slot;
     }
 
@@ -87,10 +85,15 @@ public final class OpenGlGpuTimeCapture {
             return;
         }
 
-        GL33C.glQueryCounter(END_QUERIES[activeSlot], GL33C.GL_TIMESTAMP);
-        PENDING[activeSlot] = true;
-        activeSlot = -1;
-        activeFrameIndex = -1;
+        try {
+            GL33C.glQueryCounter(END_QUERIES[activeSlot], GL33C.GL_TIMESTAMP);
+            PENDING[activeSlot] = true;
+        } catch (IllegalStateException exception) {
+            unsupported = true;
+            recording = false;
+            backendStatus = "unsupported: OpenGL context was lost during capture";
+        } finally {
+            activeSlot = -1;
     }
 
     public static void stop() {
@@ -99,6 +102,9 @@ public final class OpenGlGpuTimeCapture {
     }
 
     public static Snapshot snapshot(int frameCount) {
+        if (!ENABLED) {
+            return new Snapshot("disabled", 0, 0, Double.NaN, Double.NaN, Double.NaN, Double.NaN);
+        }
         pollPending();
 
         int limit = Math.max(0, Math.min(frameCount, FRAME_TIMES_NANOS.length));
