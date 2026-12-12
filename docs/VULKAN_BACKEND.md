@@ -1,51 +1,74 @@
-# Vulkan backend feasibility
+# Vulkan backend port
 
 **Target:** Minecraft 1.21.11, Fabric, Java 21  
-**Status:** Research and measurement stage. VantaBoost does not contain a Vulkan renderer.
+**Status:** Investigating an independent port; VantaBoost still uses Minecraft's OpenGL renderer.
 
-## Why this is not a renderer toggle
+## Correct target
 
-VantaBoost currently runs inside Minecraft's existing client renderer. Replacing OpenGL with Vulkan requires ownership of the complete graphics path, not a few mixins around draw calls. A viable implementation must cover:
+The target is not to backport Minecraft 26.2's Vulkan backend API wholesale. Minecraft 1.21.11 already exposes Blaze3D's `GpuDevice` abstraction, but its normal backend is OpenGL and Sodium 0.8.x still owns an OpenGL-oriented terrain renderer. A 1.21.11 Vulkan implementation therefore needs both:
 
-- Device and swapchain creation, recreation, and loss handling.
-- GPU resource allocation and lifetime for buffers, images, samplers, and pipelines.
-- Command recording and submission, frame contexts, fences, semaphores, and presentation.
-- Shader and render-pipeline translation or reuse.
-- Resource reloads, window resize, world transitions, and shutdown.
-- Sodium terrain rendering and the compatibility contract used by other rendering mods.
+1. A Vulkan implementation of the 1.21.11 `GpuDevice` / `CommandEncoder` contracts, plus window creation, swapchain, synchronization, resource lifetime, shader compilation, and presentation.
+2. A Sodium 0.8.12 adapter that routes Sodium's buffers, pipelines, and terrain draws through that device rather than its GL device.
 
-A partial backend that only handles terrain or only redirects selected GL calls is not a correct replacement. It risks broken third-party rendering and hidden synchronization costs.
+Sodium's experimental Vulkan support in the 26.2-era 0.9.x line is a separate integration path: it moved rendering onto Mojang's newer Blaze3D API. That does not make Sodium 0.8.12 on 1.21.11 Vulkan-capable by itself.
 
-## Existing implementation considered
+## Existing 1.21.11 implementation found
 
-Polydium's public project description advertises a Vulkan backport for Minecraft 1.21.11 and compatibility with Sodium. Its source repository is licensed under **PolyForm Shield 1.0.0**, which includes a non-compete clause.
+A separately licensed implementation exists in [Velo Client](https://github.com/velo345/velo-client), under its [MIT License](https://github.com/velo345/velo-client/blob/main/LICENSE). Its 1.21.11 backend is in `vulkan/java/` (the repository separately keeps 26.1 sources in `vulkan/java261/`).
 
-VantaBoost is an independent Minecraft performance mod. Integrating, bundling, deriving from, or adding a runtime/API dependency on Polydium without explicit permission could create a licensing conflict. Therefore this repository does not copy Polydium source, depend on its classes, or treat its backend as VantaBoost's implementation. This is an engineering precaution, not legal advice. Any future direct integration requires written permission and appropriate review.
+Relevant 1.21.11 source units include:
 
-References:
-- [Polydium repository](https://github.com/Polyfrost/Polydium)
-- [Polydium license](https://github.com/Polyfrost/Polydium/blob/main/LICENSE.md)
-- [PolyForm Shield 1.0.0](https://polyformproject.org/licenses/shield/1.0.0/)
+- `VkCore`: Vulkan instance, physical/logical device, queues, memory allocator, and swapchain setup.
+- `VkGpuDevice`: implementation of Minecraft's `GpuDevice`.
+- `VkCommandEncoderImpl`, `VkRenderPassImpl`, `VkGpuBuffer`, `VkGpuTexture`, and `VkGpuSampler`: command/resource implementation.
+- `VkStream`, `VkPresenter`, and `VkTimerPool`: submission, presentation, and GPU timing.
+- `VkPipelines`: shader/pipeline compilation and cache.
+- `SodiumDevice`, `SodiumCommands`, and `SodiumTerrain`: Sodium 0.8 integration.
+- `VkBoot` and `VkMixinPlugin`: early window/backend selection and redirection of GL-specific call sites.
 
-## Current measurement prerequisite
+Its 1.21.11 build configuration pins LWJGL 3.3.3 and adds `lwjgl-vulkan`, `lwjgl-shaderc`, and `lwjgl-vma`. The source is a real reference implementation, not proof that the same source can be dropped into VantaBoost unchanged.
 
-VB-R25 adds optional OpenGL 3.3 timestamp queries to the existing F8 frame capture. It measures the GPU timeline interval around rendered `Minecraft.runTick(true)` calls and polls query results without waiting for the GPU.
+### Porting constraints
 
-It deliberately refuses to label the result as OpenGL GPU timing when Polydium or VulkanMod is installed. It does not measure Vulkan. Use a Vulkan-aware external profiler for Vulkan runs until VantaBoost has an independently implemented backend and Vulkan timestamp-query support.
+- VantaBoost uses official Mojang mappings. Velo's 1.21.11 source uses Yarn-named Minecraft client classes in several integration points. These must be mapped and verified against VantaBoost's resolved 1.21.11 game jar; guessed renames or mixin descriptors are not acceptable.
+- Velo's renderer is coupled to Velo-specific startup, fallback, compatibility, and client utilities. Those dependencies must be replaced with VantaBoost-owned lifecycle and compatibility code, not copied as unresolved references.
+- The backend intercepts window creation before an OpenGL context is created. A late switch after Minecraft has created its GL context cannot produce a correct Vulkan swapchain.
+- Sodium's exact 0.8.12 Fabric artifact and internal call sites must be pinned. Vulkan terrain rendering must preserve shader, vertex-format, draw-order, and resource-lifetime semantics.
+- The MIT license permits reuse subject to its notice conditions. Any future reuse of source code must retain the required copyright and permission notice in the distributed source/binary notices. This document does not copy or vendor that source.
+- The Velo implementation requests Vulkan 1.3-era functionality in its core. Device capability checks and a safe OpenGL fallback are mandatory; support cannot be inferred merely from the presence of a Vulkan loader.
 
-## Independent implementation gates
+## VantaBoost implementation boundary
 
-1. **Prove the need.** Collect CPU frame-loop time, OpenGL GPU timestamp intervals, GPU utilization, and present/frame pacing across identical scenes. If the current renderer is CPU-bound, a Vulkan backend may not improve the limiting path.
-2. **Choose a lawful implementation source.** Obtain a separately licensed backend suitable for integration, secure written permission from the relevant rights holder, or build an independent implementation without deriving from restricted code.
-3. **Prove the integration boundary.** Inspect the exact 1.21.11 Minecraft renderer and Sodium source. Identify every GL-owned resource and command path that would need a Vulkan equivalent. No guessed mixin targets.
-4. **Build a standalone renderer spike.** Validate device creation, swapchain lifecycle, frame submission, synchronization, resize, and device-loss handling before connecting world rendering.
-5. **Integrate rendering incrementally.** Start with a controlled vanilla scene, then Sodium terrain, entities, block entities, particles, GUI, shaders, and third-party renderers. Every stage must preserve output and resource lifetime.
-6. **Benchmark against the same OpenGL build.** Compare GPU time, CPU submission time, p50/p95/p99 frame times, 1% lows, utilization, and frame pacing over repeated runs. Accept only measured wins without visual or compatibility regressions.
+VantaBoost must own the backend selection and lifecycle. The intended integration is:
 
-## Explicit non-goals
+```text
+Minecraft 1.21.11 window bootstrap
+              |
+      VantaBoost backend choice
+         /             \
+    OpenGL             Vulkan
+      |                  |
+  GlBackend        Vulkan GpuDevice
+      |                  |
+  vanilla render   Vanta render device
+                         |
+                  Sodium 0.8 adapter
+```
 
-- No claim that Vulkan is automatically faster.
-- No Vulkan implementation hidden behind a system property.
-- No copying or bundling Polydium.
-- No second chunk-visibility system that duplicates Sodium.
-- No FPS claim from compilation or source inspection.
+OpenGL remains the fallback. No backend switch may happen after the window/context is created. Do not apply Vulkan mixins when the capability/compatibility gate rejects the backend.
+
+## Work sequence and acceptance gates
+
+1. **Source/mapping audit:** pin the exact Velo source revision and Sodium 0.8.12 artifact; map every referenced Minecraft class and inspect the target game bytecode for early window creation and device construction. Record the exact descriptors and injection counts.
+2. **Backend extraction:** implement or adapt the Vulkan core, allocator, swapchain, frame contexts, submission, resource wrappers, pipeline compiler, and device lifecycle behind VantaBoost-owned classes. Preserve the MIT notices if any upstream code is reused.
+3. **Vanilla smoke path:** render a deterministic clear/present scene through Vulkan, including resize, minimize/restore, repeated startup/shutdown, and device-loss fallback.
+4. **Sodium path:** route the pinned Sodium terrain path through the Vulkan device. Validate opaque, cutout, translucent, animated textures, fog, lighting, chunk rebuilds, and resource reloads.
+5. **Compatibility:** test entity/block-entity rendering, particles, GUI, Iris/shader-pack policy, and common GL-dependent mods. Unsupported paths must fail closed to OpenGL before window creation, not crash mid-render.
+6. **Performance:** compare identical scenes and settings on the same machine. Record CPU submission time, Vulkan GPU timestamp time, p50/p95/p99, 1% lows, utilization, and present pacing. Keep the backend only if it produces repeatable wins without correctness regressions.
+
+## Current state
+
+- VantaBoost has **no Vulkan backend yet**.
+- The repository has not yet been changed to depend on or copy Velo's renderer.
+- The external source audit identifies a concrete 1.21.11 implementation and reduces the uncertainty around the required subsystem boundaries.
+- No build, launch, rendering, compatibility, or FPS result for a VantaBoost Vulkan port is claimed.
