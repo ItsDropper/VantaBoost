@@ -27,18 +27,29 @@ public final class FrameTimeCapture {
     private static final long[] FRAME_TIMES_NANOS = new long[MAX_SAMPLES];
 
     private static boolean capturing;
-    private static boolean f8WasDown;
     private static int sampleCount;
 
     private FrameTimeCapture() {
     }
 
     /**
-     * Polls F8 and returns the timestamp used to measure this rendered frame.
-     * A zero return means this frame should not be recorded.
+     * Starts or stops capture from the keyboard event callback. GLFW repeat
+     * events are ignored, and no keyboard polling is added to the frame loop.
      */
-    public static long beginFrame(Minecraft client, boolean render) {
-        pollCaptureKey(client);
+    public static void onKeyEvent(int key, int action) {
+        if (key != GLFW.GLFW_KEY_F8 || action != GLFW.GLFW_PRESS) {
+            return;
+        }
+
+        if (capturing) {
+            stopAndWrite();
+        } else {
+            start();
+        }
+    }
+
+    /** Returns the timestamp used to measure this rendered frame, or zero. */
+    public static long beginFrame(boolean render) {
         return capturing && render ? System.nanoTime() : 0L;
     }
 
@@ -56,31 +67,13 @@ public final class FrameTimeCapture {
         }
     }
 
-    private static void pollCaptureKey(Minecraft client) {
-        long windowHandle = client.getWindow().getWindow();
-        boolean f8Down = GLFW.glfwGetKey(windowHandle, GLFW.GLFW_KEY_F8) == GLFW.GLFW_PRESS;
-
-        if (f8Down && !f8WasDown) {
-            if (capturing) {
-                stopAndWrite();
-            } else {
-                start();
-            }
-        }
-
-        f8WasDown = f8Down;
-    }
-
     private static void start() {
         sampleCount = 0;
         capturing = true;
         VantaBoost.LOGGER.info(
                 "VantaBoost frame capture started. Press F8 again to save. " +
                         "Entity occlusion={}, block-entity occlusion={}, particle diagnostics={}",
-                Boolean.getBoolean("vantaboost.enableEntityOcclusion")
-                        && !Boolean.getBoolean("vantaboost.disableEntityOcclusion"),
-                Boolean.getBoolean("vantaboost.enableBlockEntityOcclusion")
-                        && !Boolean.getBoolean("vantaboost.disableBlockEntityOcclusion"),
+                isEnabled("Entity"), isEnabled("BlockEntity"),
                 Boolean.getBoolean("vantaboost.profileParticleExtraction"));
     }
 
@@ -164,9 +157,8 @@ public final class FrameTimeCapture {
     }
 
     private static boolean isEnabled(String feature) {
-        String suffix = feature.equals("Entity") ? "Entity" : "BlockEntity";
-        return Boolean.getBoolean("vantaboost.enable" + suffix + "Occlusion")
-                && !Boolean.getBoolean("vantaboost.disable" + suffix + "Occlusion");
+        return Boolean.getBoolean("vantaboost.enable" + feature + "Occlusion")
+                && !Boolean.getBoolean("vantaboost.disable" + feature + "Occlusion");
     }
 
     private static double percentileMs(long[] sorted, double percentile) {
