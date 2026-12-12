@@ -1,5 +1,5 @@
 plugins {
-    id "net.fabricmc.fabric-loom-remap" version "1.14.10"
+    id "net.fabricmc.fabric-loom-remap" version "${loom_version}"
 }
 
 group = "dev.itsdropper"
@@ -27,7 +27,7 @@ dependencies {
     mappings "net.fabricmc:yarn:1.21.11+build.6:v2"
     modImplementation "net.fabricmc:fabric-loader:0.18.1"
     // Compile against the exact Fabric 1.21.11 Sodium 0.8.12 API; runtime remains user-provided.
-    modCompileOnly "maven.modrinth:sodium:NFkjnzWE"
+    modCompileOnly "maven.modrinth:AANobbMI:NFkjnzWE"
 
     // Match Minecraft 1.21.11's bundled LWJGL ABI.
     implementation "org.lwjgl:lwjgl-vulkan:3.3.3"
