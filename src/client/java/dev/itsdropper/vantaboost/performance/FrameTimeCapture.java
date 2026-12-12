@@ -25,6 +25,7 @@ public final class FrameTimeCapture {
             DateTimeFormatter.ofPattern("yyyyMMdd-HHmmss-SSS");
 
     private static final long[] FRAME_TIMES_NANOS = new long[MAX_SAMPLES];
+    private static final boolean GPU_TIME_ENABLED = Boolean.getBoolean("vantaboost.profileGpuTime");
 
     private static boolean capturing;
     private static int sampleCount;
@@ -50,10 +51,16 @@ public final class FrameTimeCapture {
 
     /** Returns the timestamp used to measure this rendered frame, or zero. */
     public static long beginFrame(boolean render) {
+        if (GPU_TIME_ENABLED) {
+            OpenGlGpuTimeCapture.beginFrame(sampleCount, render);
+        }
         return capturing && render ? System.nanoTime() : 0L;
     }
 
     public static void endFrame(long frameStartNanos) {
+        if (GPU_TIME_ENABLED) {
+            OpenGlGpuTimeCapture.endFrame();
+        }
         if (!capturing || frameStartNanos == 0L) {
             return;
         }
@@ -69,6 +76,9 @@ public final class FrameTimeCapture {
 
     private static void start() {
         sampleCount = 0;
+        if (GPU_TIME_ENABLED) {
+            OpenGlGpuTimeCapture.start();
+        }
         capturing = true;
         VantaBoost.LOGGER.info(
                 "VantaBoost frame capture started. Press F8 again to save. " +
@@ -83,11 +93,15 @@ public final class FrameTimeCapture {
         }
 
         capturing = false;
+        if (GPU_TIME_ENABLED) {
+            OpenGlGpuTimeCapture.stop();
+        }
         if (sampleCount < 2) {
             VantaBoost.LOGGER.warn("VantaBoost frame capture discarded: only {} frame(s) were recorded.", sampleCount);
             return;
         }
 
+        OpenGlGpuTimeCapture.Snapshot gpuSnapshot = OpenGlGpuTimeCapture.snapshot(sampleCount);
         long[] sorted = Arrays.copyOf(FRAME_TIMES_NANOS, sampleCount);
         Arrays.sort(sorted);
 
@@ -122,7 +136,14 @@ public final class FrameTimeCapture {
             StringBuilder csv = new StringBuilder(sampleCount * 28 + 512);
             csv.append("# VantaBoost frame capture v1\n");
             csv.append("# measurement=wall-clock duration of rendered Minecraft.runTick(true)\n");
-            csv.append("# gpu_execution_time=not_measured\n");
+            csv.append("# gpu_timing_enabled=").append(GPU_TIME_ENABLED).append('\n');
+            csv.append("# gpu_timing_backend=").append(gpuSnapshot.backend()).append('\n');
+            csv.append("# gpu_sample_count=").append(gpuSnapshot.sampleCount()).append('\n');
+            csv.append("# gpu_query_dropped_frames=").append(gpuSnapshot.droppedFrames()).append('\n');
+            csv.append("# gpu_average_ms=").append(gpuSnapshot.averageMs()).append('\n');
+            csv.append("# gpu_frame_time_p50_ms=").append(gpuSnapshot.p50Ms()).append('\n');
+            csv.append("# gpu_frame_time_p95_ms=").append(gpuSnapshot.p95Ms()).append('\n');
+            csv.append("# gpu_frame_time_p99_ms=").append(gpuSnapshot.p99Ms()).append('\n');
             csv.append("# entity_occlusion=").append(isEnabled("Entity")).append('\n');
             csv.append("# block_entity_occlusion=").append(isEnabled("BlockEntity")).append('\n');
             csv.append("# particle_diagnostics=")
@@ -135,22 +156,28 @@ public final class FrameTimeCapture {
             csv.append("# frame_time_p50_ms=").append(p50Ms).append('\n');
             csv.append("# frame_time_p95_ms=").append(p95Ms).append('\n');
             csv.append("# frame_time_p99_ms=").append(p99Ms).append('\n');
-            csv.append("frame,frame_time_ns,fps\n");
+            csv.append("frame,frame_time_ns,fps,gpu_frame_time_ns\n");
 
             for (int i = 0; i < sampleCount; i++) {
                 long frameNanos = FRAME_TIMES_NANOS[i];
                 csv.append(i + 1).append(',')
                         .append(frameNanos).append(',')
                         .append(1_000_000_000.0 / frameNanos)
-                        .append('\n');
+                        .append(',');
+                long gpuFrameNanos = OpenGlGpuTimeCapture.frameTimeNanos(i);
+                if (gpuFrameNanos > 0L) {
+                    csv.append(gpuFrameNanos);
+                }
+                csv.append('\n');
             }
 
             Files.writeString(output, csv, StandardCharsets.UTF_8);
             VantaBoost.LOGGER.info(
                     "VantaBoost frame capture saved: {} ({} frames, avg={} FPS, 1% low={} FPS, " +
-                            "frame time p50/p95/p99={}/{}/{} ms)",
+                            "frame time p50/p95/p99={}/{}/{} ms, GPU samples={} backend={})",
                     output.toAbsolutePath(), sampleCount, format(averageFps),
-                    format(onePercentLowFps), format(p50Ms), format(p95Ms), format(p99Ms));
+                    format(onePercentLowFps), format(p50Ms), format(p95Ms), format(p99Ms),
+                    gpuSnapshot.sampleCount(), gpuSnapshot.backend());
         } catch (IOException exception) {
             VantaBoost.LOGGER.error("Could not save VantaBoost frame capture.", exception);
         }
