@@ -190,5 +190,13 @@ For both A and B, leave these diagnostic properties disabled:
 
 Those diagnostic modes add timing/counter work and would contaminate the frame-time comparison. Use them only in separate diagnostic runs to understand culler/query costs.
 
+For a one-command diagnostic launch that enables both occlusion features and all three diagnostic profilers, run:
+
+```powershell
+.\\gradlew.bat runClient -PvantaboostDiagnostics=true
+```
+
+Use this run to collect the entity, block-entity, and particle reports from the game log. Do not use its frame capture as the A/B performance result because the instrumentation deliberately adds overhead.
+
 Compare the CSV summary values and the raw frame-time distributions across all repetitions. A single run is not enough to establish a performance gain. Preserve the CSVs and record the commit SHA and test conditions alongside them.
 
