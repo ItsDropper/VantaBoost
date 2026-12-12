@@ -14,6 +14,8 @@
     "ClientLevelOcclusionMixin",
     "ParticleEngineDiagnosticsMixin",
     "QuadParticleGroupDiagnosticsMixin",
+    "MinecraftFrameCaptureMixin",
+    "KeyboardHandlerFrameCaptureMixin",
     "ClientSmokeTestMixin"
   ],
   "injectors": {
