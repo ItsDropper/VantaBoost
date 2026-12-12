@@ -124,7 +124,7 @@ tasks.matching { it.name == "runClient" }.configureEach {
                 "-Dvantaboost.profileParticleExtraction=true"
     }
 
-    if (providers.gradleProperty("vantaboostEnableOcclusion").map { it.toBoolean() }.getOrElse(false)) {
+    if (providers.gradleProperty("vantaboostGpuTime").map { it.toBoolean() }.getOrElse(false)) {\n        jvmArgs "-Dvantaboost.profileGpuTime=true"\n    }\n\n    if (providers.gradleProperty("vantaboostEnableOcclusion").map { it.toBoolean() }.getOrElse(false)) {
         jvmArgs "-Dvantaboost.enableEntityOcclusion=true", "-Dvantaboost.enableBlockEntityOcclusion=true"
     }
 
