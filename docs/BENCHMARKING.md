@@ -144,3 +144,50 @@ Run with profiling enabled to confirm that the scene produces candidates, cache 
 GPU-sensitive comparisons require controlled hardware. Ordinary shared CI runners are suitable for compilation and correctness checks, not authoritative FPS thresholds.
 
 Store machine-readable raw output (CSV or JSON) with environment metadata. Summaries must identify exact commits and link raw artifacts. Never replace missing measurements with estimates.
+
+## In-game frame capture (F8)
+
+VantaBoost includes a low-overhead frame-loop sampler for A/B comparisons. Press **F8** once to start capture and again to stop and write the CSV. The capture is saved under:
+
+```text
+.minecraft/VantaBoost/captures/
+```
+
+Each CSV includes the startup state of entity and block-entity occlusion, Java/OS metadata, per-frame elapsed nanoseconds and derived instantaneous FPS, plus summary values for average FPS, 1% low FPS, and p50/p95/p99 frame times. Captures are limited to 600,000 rendered frames and stop automatically at that limit.
+
+The sampler measures wall-clock duration of rendered `Minecraft.runTick(true)` calls. It is a client frame-loop measurement, **not a GPU execution timer**. It includes the work performed inside that client frame call and any waiting that occurs there. Do not interpret it as a GPU-only metric.
+
+### Compare occlusion off vs on
+
+Use the same Minecraft instance, world, camera position, settings, mod list, and route for every run. Keep VSync and the FPS cap unchanged. Let the scene settle before starting each capture. Capture at least 60 seconds per run and repeat each configuration three times.
+
+**A: occlusion off**
+
+Launch with no VantaBoost occlusion enable properties. In particular, do not set either of these:
+
+```text
+-Dvantaboost.enableEntityOcclusion=true
+-Dvantaboost.enableBlockEntityOcclusion=true
+```
+
+**B: occlusion on**
+
+Add both properties to the Minecraft JVM arguments:
+
+```text
+-Dvantaboost.enableEntityOcclusion=true
+-Dvantaboost.enableBlockEntityOcclusion=true
+```
+
+For both A and B, leave these diagnostic properties disabled:
+
+```text
+-Dvantaboost.profileEntityOcclusion=true
+-Dvantaboost.profileBlockEntityOcclusion=true
+-Dvantaboost.profileParticleExtraction=true
+```
+
+Those diagnostic modes add timing/counter work and would contaminate the frame-time comparison. Use them only in separate diagnostic runs to understand culler/query costs.
+
+Compare the CSV summary values and the raw frame-time distributions across all repetitions. A single run is not enough to establish a performance gain. Preserve the CSVs and record the commit SHA and test conditions alongside them.
+
