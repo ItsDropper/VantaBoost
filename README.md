@@ -27,3 +27,6 @@ The entity and block-entity raycasts use `CollisionContext.empty()` so candidate
 An opt-in particle extraction profiler is also available with `-Dvantaboost.profileParticleExtraction=true`; it reports `ParticleEngine.extract` and quad-particle extraction costs without changing visibility decisions. Its report includes approximate p50/p95/p99 extraction latency upper bounds in nanoseconds. Its mixins are not applied unless this property is set, avoiding a per-particle instrumentation callback in ordinary launches. Use it to establish a particle-heavy baseline before considering Sodium-aware particle section culling. See the [benchmarking protocol](docs/BENCHMARKING.md) and [particle-culling research](docs/RESEARCH.md#d-sodium-aware-particle-section-culling).
 
 See the [performance ledger](docs/PERFORMANCE_LEDGER.md) for implementation details and validation status.
+
+
+F8 frame captures can optionally include non-blocking OpenGL GPU timestamp queries with `-Dvantaboost.profileGpuTime=true` (or `runClient -PvantaboostGpuTime=true`). These are OpenGL-only diagnostics and deliberately do not claim to measure Vulkan. See [the benchmarking protocol](docs/BENCHMARKING.md) and [Vulkan backend feasibility](docs/VULKAN_BACKEND.md).
