@@ -22,7 +22,7 @@ import java.util.Arrays;
 public final class FrameTimeCapture {
     private static final int MAX_SAMPLES = 600_000;
     private static final DateTimeFormatter FILE_TIME =
-            DateTimeFormatter.ofPattern("yyyyMMdd-HHmmss");
+            DateTimeFormatter.ofPattern("yyyyMMdd-HHmmss-SSS");
 
     private static final long[] FRAME_TIMES_NANOS = new long[MAX_SAMPLES];
 
