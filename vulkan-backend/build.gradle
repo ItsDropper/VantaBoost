@@ -50,3 +50,15 @@ tasks.withType(JavaCompile).configureEach {
     options.release = 21
     options.encoding = "UTF-8"
 }
+
+ 
+// Publish the remapped (intermediary) jar for the Mojang-mapped root project to nest.
+configurations {
+    vulkanRemappedElements {
+        canBeConsumed = true
+        canBeResolved = false
+    }
+}
+artifacts {
+    vulkanRemappedElements(tasks.named("remapJar"))
+}
