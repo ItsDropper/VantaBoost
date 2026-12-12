@@ -118,6 +118,10 @@ tasks.named("check") {
 }
 
 tasks.matching { it.name == "runClient" }.configureEach {
+    if (providers.gradleProperty("vantaboostEnableOcclusion").map { it.toBoolean() }.getOrElse(false)) {
+        jvmArgs "-Dvantaboost.enableEntityOcclusion=true", "-Dvantaboost.enableBlockEntityOcclusion=true"
+    }
+
     if (providers.gradleProperty("vantaboostCiSmoke").isPresent()) {
         useXvfb.set(true)
         jvmArgs "-Dvantaboost.ciSmoke=true", "-Dvantaboost.enableEntityOcclusion=true", "-Dvantaboost.enableBlockEntityOcclusion=true", "-Dvantaboost.profileParticleExtraction=true"
