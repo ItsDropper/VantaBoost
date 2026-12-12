@@ -19,8 +19,7 @@ public abstract class MinecraftFrameCaptureMixin {
 
     @Inject(method = "runTick(Z)V", at = @At("HEAD"))
     private void vantaboost$beginFrameCapture(boolean render, CallbackInfo ci) {
-        vantaboost$frameStartNanos =
-                FrameTimeCapture.beginFrame((Minecraft) (Object) this, render);
+        vantaboost$frameStartNanos = FrameTimeCapture.beginFrame(render);
     }
 
     @Inject(method = "runTick(Z)V", at = @At("RETURN"))
