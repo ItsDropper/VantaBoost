@@ -304,7 +304,7 @@ final class SodiumCommands implements CommandList {
 	private final class DrawList implements DrawCommandList {
 		@Override
 		public void multiDrawElementsBaseVertex(MultiDrawBatch batch, GlIndexType type) {
-			device.terrain.draw(SodiumCommands.this, (SodiumTessellation) tessellating, batch, type);
+			device.terrain().draw(SodiumCommands.this, (SodiumTessellation) tessellating, batch, type);
 		}
 
 		@Override
