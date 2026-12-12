@@ -495,3 +495,32 @@ Source-level research is documented in [RESEARCH.md](RESEARCH.md). Experimental 
 ## Initial state
 
 The initial repository commit established project structure only and made no performance claims. Research entries above are hypotheses, not accepted optimizations.
+
+
+### [VB-R25] Non-blocking OpenGL GPU timestamp capture
+
+- Status: Implemented — diagnostic instrumentation only; no FPS optimization claim
+- Target Minecraft version: 1.21.11
+- Subsystem: Render-loop GPU timing
+- Relevant source paths: `OpenGlGpuTimeCapture`, `FrameTimeCapture`, `MinecraftFrameCaptureMixin`; LWJGL 3.3 OpenGL timestamp-query API
+- Profile artifact and commit: User-provided CPU-only F8 captures establish the current measurement gap; implementation commit is recorded in Git history.
+- Measured baseline cost: Unknown; no GPU timestamps have been collected yet.
+- Root cause: Existing F8 capture measured wall-clock `Minecraft.runTick(true)` duration only, so it could not distinguish CPU-side frame-loop cost from GPU timeline cost.
+- Hypothesis: Non-blocking GL timestamp queries around the rendered runTick interval will classify OpenGL runs as CPU-limited or GPU-limited without forcing a GPU wait.
+- Proposed mechanism: Use a fixed 128-slot pair-query ring. Poll `GL_QUERY_RESULT_AVAILABLE` before reading results; never request an unavailable result. Store resolved samples by CPU-frame index and report missing/dropped samples.
+- Expected metrics: GPU timestamp interval per captured frame, average, p50/p95/p99, sample count, and dropped-query count. No FPS gain is expected from this diagnostics-only change.
+- Correctness constraints: No synchronous GPU readback, no query polling outside the render thread, no query instrumentation unless `-Dvantaboost.profileGpuTime=true`, and no incorrect Vulkan label.
+- Compatibility risks: Requires OpenGL 3.3 timer queries. Deliberately disables itself when Polydium or VulkanMod is installed because backend selection is not exposed through a neutral API here. Query timing may perturb the measured workload.
+- Implementation commit: See Git history.
+- Benchmark scenarios and repetitions: Capture the same scenes used for CPU timing; use the GPU data only for bottleneck classification, then disable instrumentation for FPS acceptance runs.
+- Before/after distributions: None.
+- Regressions: None known; runtime validation is pending.
+- Validation evidence: Source-level API signatures checked against LWJGL 3.3.3 Javadocs. Gradle build and in-game query availability still need CI/runtime confirmation.
+- Rollback condition: Remove or revise if query polling stalls, causes render errors, or produces unstable/non-monotonic timestamps on supported drivers.
+- Decision and rationale: Keep as opt-in diagnostics because the previous capture lacked GPU-side information.
+
+### Vulkan backend feasibility (2026-12-12)
+
+Polydium advertises a Vulkan backport for Minecraft 1.21.11 and Sodium compatibility. Its repository is licensed under PolyForm Shield 1.0.0, whose non-compete clause creates a material licensing conflict for integrating its implementation into an independent competing performance mod. VantaBoost will not copy, derive from, bundle, or add a runtime/API dependency on Polydium without explicit permission and appropriate review.
+
+A genuine in-tree Vulkan backend is not a small mixin optimization. It requires a coherent graphics-device, resource, pipeline, command submission, synchronization, swapchain, shader, reload, and Sodium/mod compatibility implementation. No Vulkan backend is implemented by VB-R25. See [VULKAN_BACKEND.md](VULKAN_BACKEND.md) for the independent implementation gates.
