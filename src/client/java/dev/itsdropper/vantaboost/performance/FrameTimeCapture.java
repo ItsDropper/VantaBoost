@@ -15,9 +15,9 @@ import java.util.Arrays;
 /**
  * F8-controlled, fixed-capacity client frame-loop capture.
  *
- * Samples the duration of rendered Minecraft.runTick(true) calls. It does not
- * claim to measure GPU execution time. Sampling uses a preallocated primitive
- * array, so the active capture path does not allocate per frame.
+ * Samples the wall-clock duration of rendered Minecraft.runTick(true) calls.
+ * Optional OpenGL GPU timestamps are collected separately by OpenGlGpuTimeCapture.
+ * CPU frame sampling uses a preallocated primitive array.
  */
 public final class FrameTimeCapture {
     private static final int MAX_SAMPLES = 600_000;
@@ -82,9 +82,9 @@ public final class FrameTimeCapture {
         capturing = true;
         VantaBoost.LOGGER.info(
                 "VantaBoost frame capture started. Press F8 again to save. " +
-                        "Entity occlusion={}, block-entity occlusion={}, particle diagnostics={}",
+                        "Entity occlusion={}, block-entity occlusion={}, particle diagnostics={}, GPU timing={}",
                 isEnabled("Entity"), isEnabled("BlockEntity"),
-                Boolean.getBoolean("vantaboost.profileParticleExtraction"));
+                Boolean.getBoolean("vantaboost.profileParticleExtraction"), GPU_TIME_ENABLED);
     }
 
     private static void stopAndWrite() {
