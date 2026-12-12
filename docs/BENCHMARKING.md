@@ -199,3 +199,25 @@ Use this run to collect the entity, block-entity, and particle reports from the 
 
 Compare the CSV summary values and the raw frame-time distributions across all repetitions. A single run is not enough to establish a performance gain. Preserve the CSVs and record the commit SHA and test conditions alongside them.
 
+
+
+
+## F8 CPU and OpenGL GPU timestamp capture
+
+For a development launch with non-blocking OpenGL GPU timestamps enabled:
+
+```powershell
+.\gradlew.bat runClient -PvantaboostGpuTime=true
+```
+
+For an installed instance, add this JVM argument:
+
+```text
+-Dvantaboost.profileGpuTime=true
+```
+
+Press F8 to start the combined capture and press F8 again to write the CSV under `VantaBoost/captures`. The existing `frame_time_ns` column remains the wall-clock duration of `Minecraft.runTick(true)`. The new `gpu_frame_time_ns` column contains OpenGL GPU-timeline intervals measured with timestamp queries around that same call. GPU query results are polled only after they become available; VantaBoost never waits for the GPU. The 128-slot query ring can drop samples if the GPU falls more than 128 frames behind, which is reported in `gpu_query_dropped_frames`.
+
+This GPU timer currently supports OpenGL 3.3 timestamp queries only. It deliberately reports the backend as unsupported when Polydium or VulkanMod is installed, because their active backend cannot safely be inferred from mod presence. It does not measure Vulkan. For a Vulkan run, use a Vulkan-aware external GPU profiler until VantaBoost has an independently licensed Vulkan backend and native Vulkan timestamp-query integration.
+
+GPU timestamp instrumentation is diagnostic and can add driver overhead. Use it to classify the bottleneck, then disable it for final FPS comparisons. Do not compare a GPU-timed run directly against an untimed run as an FPS win/loss test.
