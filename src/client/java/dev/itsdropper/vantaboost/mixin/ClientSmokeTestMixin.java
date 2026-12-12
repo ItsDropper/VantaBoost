@@ -1,6 +1,7 @@
 package dev.itsdropper.vantaboost.mixin;
 
 import dev.itsdropper.vantaboost.optimization.occlusion.OcclusionFeaturePolicy;
+import net.minecraft.client.KeyboardHandler;
 import net.minecraft.client.Minecraft;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Unique;
@@ -30,6 +31,8 @@ public abstract class ClientSmokeTestMixin {
 
         ClassLoader classLoader = Minecraft.class.getClassLoader();
         try {
+            Class<?> keyboardHandler = Class.forName(
+                    "net.minecraft.client.KeyboardHandler", false, classLoader);
             Class<?> livingRenderer = Class.forName(
                     "net.minecraft.client.renderer.entity.LivingEntityRenderer", false, classLoader);
             Class<?> mobRenderer = Class.forName(
@@ -63,6 +66,9 @@ public abstract class ClientSmokeTestMixin {
                     "dev.itsdropper.vantaboost.mixin.MobRendererNameTagInvoker",
                     entityOcclusionEnabled);
 
+            assertHandler(Minecraft.class, "vantaboost$beginFrameCapture", true);
+            assertHandler(Minecraft.class, "vantaboost$endFrameCapture", true);
+            assertHandler(keyboardHandler, "vantaboost$toggleFrameCapture", true);
             assertHandler(entityRenderer, "vantaboost$applyEntityOcclusion", entityOcclusionEnabled);
             assertHandler(clientLevel, "vantaboost$invalidateAfterBlockChange", anyOcclusionEnabled);
             assertHandler(clientLevel, "vantaboost$invalidateAfterVerifiedBlockState", anyOcclusionEnabled);
