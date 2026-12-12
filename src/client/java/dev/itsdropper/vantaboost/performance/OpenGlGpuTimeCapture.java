@@ -50,8 +50,8 @@ public final class OpenGlGpuTimeCapture {
     }
 
     /**
-     * Called at the beginning of each rendered runTick. Pending results are
-     * polled first; no query result is ever requested synchronously.
+     * Called at the beginning of each runTick. Pending results are polled
+     * first; no query result is requested until the driver marks it available.
      */
     public static void beginFrame(int frameIndex, boolean render) {
         if (!ENABLED || (!recording && !initialized)) {
@@ -73,10 +73,16 @@ public final class OpenGlGpuTimeCapture {
             return;
         }
 
-        GL33C.glQueryCounter(START_QUERIES[slot], GL33C.GL_TIMESTAMP);
-        FRAME_INDICES[slot] = frameIndex;
-        GENERATIONS[slot] = generation;
-        activeSlot = slot;
+        try {
+            GL33C.glQueryCounter(START_QUERIES[slot], GL33C.GL_TIMESTAMP);
+            FRAME_INDICES[slot] = frameIndex;
+            GENERATIONS[slot] = generation;
+            activeSlot = slot;
+        } catch (IllegalStateException exception) {
+            unsupported = true;
+            recording = false;
+            backendStatus = "unsupported: OpenGL context was lost during capture";
+        }
     }
 
     /** Closes the timestamp pair even if F8 stopped capture during this frame. */
@@ -94,6 +100,7 @@ public final class OpenGlGpuTimeCapture {
             backendStatus = "unsupported: OpenGL context was lost during capture";
         } finally {
             activeSlot = -1;
+        }
     }
 
     public static void stop() {
@@ -176,14 +183,14 @@ public final class OpenGlGpuTimeCapture {
                 backendStatus = "unsupported: OpenGL 3.3 timestamp queries unavailable";
                 return false;
             }
+
+            for (int i = 0; i < QUERY_SLOTS; i++) {
+                START_QUERIES[i] = GL15C.glGenQueries();
+                END_QUERIES[i] = GL15C.glGenQueries();
+            }
         } catch (IllegalStateException exception) {
             backendStatus = "waiting_for_current_OpenGL_context";
             return false;
-        }
-
-        for (int i = 0; i < QUERY_SLOTS; i++) {
-            START_QUERIES[i] = GL15C.glGenQueries();
-            END_QUERIES[i] = GL15C.glGenQueries();
         }
 
         initialized = true;
@@ -196,24 +203,30 @@ public final class OpenGlGpuTimeCapture {
             return;
         }
 
-        for (int i = 0; i < QUERY_SLOTS; i++) {
-            if (!PENDING[i]
-                    || GL15C.glGetQueryObjecti(END_QUERIES[i], GL15C.GL_QUERY_RESULT_AVAILABLE) == 0) {
-                continue;
+        try {
+            for (int i = 0; i < QUERY_SLOTS; i++) {
+                if (!PENDING[i]
+                        || GL15C.glGetQueryObjecti(END_QUERIES[i], GL15C.GL_QUERY_RESULT_AVAILABLE) == 0) {
+                    continue;
+                }
+
+                long start = GL33C.glGetQueryObjectui64(START_QUERIES[i], GL15C.GL_QUERY_RESULT);
+                long end = GL33C.glGetQueryObjectui64(END_QUERIES[i], GL15C.GL_QUERY_RESULT);
+                int frameIndex = FRAME_INDICES[i];
+
+                if (GENERATIONS[i] == generation
+                        && frameIndex >= 0
+                        && frameIndex < FRAME_TIMES_NANOS.length
+                        && end > start) {
+                    FRAME_TIMES_NANOS[frameIndex] = end - start;
+                }
+
+                PENDING[i] = false;
             }
-
-            long start = GL33C.glGetQueryObjectui64(START_QUERIES[i], GL15C.GL_QUERY_RESULT);
-            long end = GL33C.glGetQueryObjectui64(END_QUERIES[i], GL15C.GL_QUERY_RESULT);
-            int frameIndex = FRAME_INDICES[i];
-
-            if (GENERATIONS[i] == generation
-                    && frameIndex >= 0
-                    && frameIndex < FRAME_TIMES_NANOS.length
-                    && end > start) {
-                FRAME_TIMES_NANOS[frameIndex] = end - start;
-            }
-
-            PENDING[i] = false;
+        } catch (IllegalStateException exception) {
+            unsupported = true;
+            recording = false;
+            backendStatus = "unsupported: OpenGL context was lost while polling queries";
         }
     }
 
