@@ -1,0 +1,181 @@
+package dev.itsdropper.vantaboost.performance;
+
+import dev.itsdropper.vantaboost.VantaBoost;
+import net.minecraft.client.Minecraft;
+import org.lwjgl.glfw.GLFW;
+
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.time.LocalDateTime;
+import java.time.format.DateTimeFormatter;
+import java.util.Arrays;
+
+/**
+ * F8-controlled, fixed-capacity client frame-loop capture.
+ *
+ * Samples the duration of rendered Minecraft.runTick(true) calls. It does not
+ * claim to measure GPU execution time. Sampling uses a preallocated primitive
+ * array, so the active capture path does not allocate per frame.
+ */
+public final class FrameTimeCapture {
+    private static final int MAX_SAMPLES = 600_000;
+    private static final DateTimeFormatter FILE_TIME =
+            DateTimeFormatter.ofPattern("yyyyMMdd-HHmmss");
+
+    private static final long[] FRAME_TIMES_NANOS = new long[MAX_SAMPLES];
+
+    private static boolean capturing;
+    private static boolean f8WasDown;
+    private static int sampleCount;
+
+    private FrameTimeCapture() {
+    }
+
+    /**
+     * Polls F8 and returns the timestamp used to measure this rendered frame.
+     * A zero return means this frame should not be recorded.
+     */
+    public static long beginFrame(Minecraft client, boolean render) {
+        pollCaptureKey(client);
+        return capturing && render ? System.nanoTime() : 0L;
+    }
+
+    public static void endFrame(long frameStartNanos) {
+        if (!capturing || frameStartNanos == 0L) {
+            return;
+        }
+
+        long elapsed = Math.max(1L, System.nanoTime() - frameStartNanos);
+        FRAME_TIMES_NANOS[sampleCount++] = elapsed;
+
+        if (sampleCount == MAX_SAMPLES) {
+            VantaBoost.LOGGER.info("VantaBoost frame capture reached its {} sample limit.", MAX_SAMPLES);
+            stopAndWrite();
+        }
+    }
+
+    private static void pollCaptureKey(Minecraft client) {
+        long windowHandle = client.getWindow().getWindow();
+        boolean f8Down = GLFW.glfwGetKey(windowHandle, GLFW.GLFW_KEY_F8) == GLFW.GLFW_PRESS;
+
+        if (f8Down && !f8WasDown) {
+            if (capturing) {
+                stopAndWrite();
+            } else {
+                start();
+            }
+        }
+
+        f8WasDown = f8Down;
+    }
+
+    private static void start() {
+        sampleCount = 0;
+        capturing = true;
+        VantaBoost.LOGGER.info(
+                "VantaBoost frame capture started. Press F8 again to save. " +
+                        "Entity occlusion={}, block-entity occlusion={}, particle diagnostics={}",
+                Boolean.getBoolean("vantaboost.enableEntityOcclusion")
+                        && !Boolean.getBoolean("vantaboost.disableEntityOcclusion"),
+                Boolean.getBoolean("vantaboost.enableBlockEntityOcclusion")
+                        && !Boolean.getBoolean("vantaboost.disableBlockEntityOcclusion"),
+                Boolean.getBoolean("vantaboost.profileParticleExtraction"));
+    }
+
+    private static void stopAndWrite() {
+        if (!capturing) {
+            return;
+        }
+
+        capturing = false;
+        if (sampleCount < 2) {
+            VantaBoost.LOGGER.warn("VantaBoost frame capture discarded: only {} frame(s) were recorded.", sampleCount);
+            return;
+        }
+
+        long[] sorted = Arrays.copyOf(FRAME_TIMES_NANOS, sampleCount);
+        Arrays.sort(sorted);
+
+        long totalNanos = 0L;
+        for (int i = 0; i < sampleCount; i++) {
+            totalNanos += FRAME_TIMES_NANOS[i];
+        }
+
+        double averageFrameMs = totalNanos / (double) sampleCount / 1_000_000.0;
+        double averageFps = 1_000.0 / averageFrameMs;
+        double p50Ms = percentileMs(sorted, 0.50);
+        double p95Ms = percentileMs(sorted, 0.95);
+        double p99Ms = percentileMs(sorted, 0.99);
+        int slowestCount = Math.max(1, (int) Math.ceil(sampleCount * 0.01));
+        long slowestTotalNanos = 0L;
+        for (int i = sampleCount - slowestCount; i < sampleCount; i++) {
+            slowestTotalNanos += sorted[i];
+        }
+        double onePercentLowFps = 1_000_000_000.0
+                / (slowestTotalNanos / (double) slowestCount);
+
+        try {
+            Path captureDirectory = Minecraft.getInstance().gameDirectory.toPath()
+                    .resolve("VantaBoost")
+                    .resolve("captures");
+            Files.createDirectories(captureDirectory);
+
+            String timestamp = LocalDateTime.now().format(FILE_TIME);
+            String filename = "frame-capture-" + timestamp + ".csv";
+            Path output = captureDirectory.resolve(filename);
+
+            StringBuilder csv = new StringBuilder(sampleCount * 28 + 512);
+            csv.append("# VantaBoost frame capture v1\n");
+            csv.append("# measurement=wall-clock duration of rendered Minecraft.runTick(true)\n");
+            csv.append("# gpu_execution_time=not_measured\n");
+            csv.append("# entity_occlusion=").append(isEnabled("Entity")).append('\n');
+            csv.append("# block_entity_occlusion=").append(isEnabled("BlockEntity")).append('\n');
+            csv.append("# particle_diagnostics=")
+                    .append(Boolean.getBoolean("vantaboost.profileParticleExtraction")).append('\n');
+            csv.append("# java_version=").append(System.getProperty("java.version", "unknown")).append('\n');
+            csv.append("# os=").append(System.getProperty("os.name", "unknown")).append('\n');
+            csv.append("# sample_count=").append(sampleCount).append('\n');
+            csv.append("# average_fps=").append(averageFps).append('\n');
+            csv.append("# one_percent_low_fps=").append(onePercentLowFps).append('\n');
+            csv.append("# frame_time_p50_ms=").append(p50Ms).append('\n');
+            csv.append("# frame_time_p95_ms=").append(p95Ms).append('\n');
+            csv.append("# frame_time_p99_ms=").append(p99Ms).append('\n');
+            csv.append("frame,frame_time_ns,fps\n");
+
+            for (int i = 0; i < sampleCount; i++) {
+                long frameNanos = FRAME_TIMES_NANOS[i];
+                csv.append(i + 1).append(',')
+                        .append(frameNanos).append(',')
+                        .append(1_000_000_000.0 / frameNanos)
+                        .append('\n');
+            }
+
+            Files.writeString(output, csv, StandardCharsets.UTF_8);
+            VantaBoost.LOGGER.info(
+                    "VantaBoost frame capture saved: {} ({} frames, avg={} FPS, 1% low={} FPS, " +
+                            "frame time p50/p95/p99={}/{}/{} ms)",
+                    output.toAbsolutePath(), sampleCount, format(averageFps),
+                    format(onePercentLowFps), format(p50Ms), format(p95Ms), format(p99Ms));
+        } catch (IOException exception) {
+            VantaBoost.LOGGER.error("Could not save VantaBoost frame capture.", exception);
+        }
+    }
+
+    private static boolean isEnabled(String feature) {
+        String suffix = feature.equals("Entity") ? "Entity" : "BlockEntity";
+        return Boolean.getBoolean("vantaboost.enable" + suffix + "Occlusion")
+                && !Boolean.getBoolean("vantaboost.disable" + suffix + "Occlusion");
+    }
+
+    private static double percentileMs(long[] sorted, double percentile) {
+        int index = Math.max(0, Math.min(sorted.length - 1,
+                (int) Math.ceil(sorted.length * percentile) - 1));
+        return sorted[index] / 1_000_000.0;
+    }
+
+    private static String format(double value) {
+        return String.format(java.util.Locale.ROOT, "%.2f", value);
+    }
+}
