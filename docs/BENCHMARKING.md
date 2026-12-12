@@ -172,12 +172,13 @@ Launch with no VantaBoost occlusion enable properties. In particular, do not set
 
 **B: occlusion on**
 
-Add both properties to the Minecraft JVM arguments:
+Run the same Gradle task with the dedicated switch:
 
-```text
--Dvantaboost.enableEntityOcclusion=true
--Dvantaboost.enableBlockEntityOcclusion=true
+```powershell
+.\\gradlew.bat runClient -PvantaboostEnableOcclusion=true
 ```
+
+This passes both enable properties to the launched Minecraft client. You do not need to edit JVM arguments manually.
 
 For both A and B, leave these diagnostic properties disabled:
 
