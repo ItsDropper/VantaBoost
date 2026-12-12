@@ -175,7 +175,7 @@ Launch with no VantaBoost occlusion enable properties. In particular, do not set
 Run the same Gradle task with the dedicated switch:
 
 ```powershell
-.\\gradlew.bat runClient -PvantaboostEnableOcclusion=true
+.\gradlew.bat runClient -PvantaboostEnableOcclusion=true
 ```
 
 This passes both enable properties to the launched Minecraft client. You do not need to edit JVM arguments manually.
@@ -193,7 +193,7 @@ Those diagnostic modes add timing/counter work and would contaminate the frame-t
 For a one-command diagnostic launch that enables both occlusion features and all three diagnostic profilers, run:
 
 ```powershell
-.\\gradlew.bat runClient -PvantaboostDiagnostics=true
+.\gradlew.bat runClient -PvantaboostDiagnostics=true
 ```
 
 Use this run to collect the entity, block-entity, and particle reports from the game log. Do not use its frame capture as the A/B performance result because the instrumentation deliberately adds overhead.
