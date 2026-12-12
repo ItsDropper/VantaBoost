@@ -147,11 +147,10 @@ Store machine-readable raw output (CSV or JSON) with environment metadata. Summa
 
 ## In-game frame capture (F8)
 
-VantaBoost includes a low-overhead frame-loop sampler for A/B comparisons. Press **F8** once to start capture and again to stop and write the CSV. The capture is saved under:
+VantaBoost includes a low-overhead frame-loop sampler for A/B comparisons. Press **F8** once to start capture and again to stop and write the CSV. The capture is saved under the active Minecraft game directory:
 
-```text
-.minecraft/VantaBoost/captures/
-```
+- Loom `runClient`: `<repository>/run/VantaBoost/captures/`
+- Normal Minecraft instance: `.minecraft/VantaBoost/captures/`
 
 Each CSV includes the startup state of entity and block-entity occlusion, Java/OS metadata, per-frame elapsed nanoseconds and derived instantaneous FPS, plus summary values for average FPS, 1% low FPS, and p50/p95/p99 frame times. Captures are limited to 600,000 rendered frames and stop automatically at that limit.
 
