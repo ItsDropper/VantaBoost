@@ -22,6 +22,25 @@ dependencies {
     modCompileOnly "io.github.llamalad7:mixinextras-fabric:0.5.0"
     annotationProcessor "io.github.llamalad7:mixinextras-fabric:0.5.0"
 
+    // Vulkan bootstrap modules. Minecraft 1.21.11 ships LWJGL 3.3.3 core;
+    // these modules extend that exact runtime version without replacing it.
+    def lwjglVersion = "3.3.3"
+    clientImplementation "org.lwjgl:lwjgl-vulkan:${lwjglVersion}"
+    clientImplementation "org.lwjgl:lwjgl-shaderc:${lwjglVersion}"
+    clientImplementation "org.lwjgl:lwjgl-vma:${lwjglVersion}"
+    include "org.lwjgl:lwjgl-vulkan:${lwjglVersion}"
+    include "org.lwjgl:lwjgl-shaderc:${lwjglVersion}"
+    include "org.lwjgl:lwjgl-vma:${lwjglVersion}"
+
+    // Shaderc and VMA ship native bindings. Bundle the supported desktop natives;
+    // Vulkan itself is loaded from the system Vulkan loader/driver.
+    ["natives-windows", "natives-linux"].each { nativeClassifier ->
+        clientRuntimeOnly "org.lwjgl:lwjgl-shaderc:${lwjglVersion}:${nativeClassifier}"
+        clientRuntimeOnly "org.lwjgl:lwjgl-vma:${lwjglVersion}:${nativeClassifier}"
+        include "org.lwjgl:lwjgl-shaderc:${lwjglVersion}:${nativeClassifier}"
+        include "org.lwjgl:lwjgl-vma:${lwjglVersion}:${nativeClassifier}"
+    }
+
     testImplementation "org.junit.jupiter:junit-jupiter:5.12.2"
     testRuntimeOnly "org.junit.platform:junit-platform-launcher:1.12.2"
 }
@@ -118,6 +137,10 @@ tasks.named("check") {
 }
 
 tasks.matching { it.name == "runClient" }.configureEach {
+    if (providers.gradleProperty("vantaboostVulkanPreflight").map { it.toBoolean() }.getOrElse(false)) {
+        jvmArgs "-Dvantaboost.vulkan.preflight=true"
+    }
+
     if (providers.gradleProperty("vantaboostDiagnostics").map { it.toBoolean() }.getOrElse(false)) {
         jvmArgs "-Dvantaboost.enableEntityOcclusion=true", "-Dvantaboost.enableBlockEntityOcclusion=true",
                 "-Dvantaboost.profileEntityOcclusion=true", "-Dvantaboost.profileBlockEntityOcclusion=true",
