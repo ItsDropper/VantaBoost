@@ -166,7 +166,7 @@ public final class VkGpuDevice implements GpuDevice {
 
 	/**
 	 * A texture in any Vulkan format: the game sees {@code nominal} as its format, {@code vkFormat} is what the image
-	 * really holds (Velo's own float and multi-channel targets, see {@link VeloVkExtras}).
+	 * really holds.
 	 */
 	VkGpuTexture createTexture(String label, int usage, TextureFormat format, int vkFormat, int texelSize, int width, int height,
 			int depthOrLayers, int mipLevels) {

@@ -18,7 +18,7 @@ final class VkRenderPassImpl implements RenderPass {
 	}
 
 	private final VkCommandEncoderImpl encoder;
-	/** The colour target drawn into (the game's, or the first of a hook's swap). */
+	/** The colour target drawn into. */
 	VkGpuTextureView color;
 	final VkGpuTextureView gameColor;
 	final VkGpuTextureView depth;
@@ -39,12 +39,6 @@ final class VkRenderPassImpl implements RenderPass {
 	/** All colour formats of a multi-target pass, and their variant key. */
 	int[] targetFormats;
 	int targetKey;
-	/** The game's passes: {@link VeloVkExtras#passHook} when it was opened (null: none, or not a game pass). */
-	VeloVkExtras.PassHook hook;
-	private boolean swapped;
-	private static GpuTextureView[] lastSwapColors;
-	private static VkGpuTextureView[] lastSwapExtra;
-
 	VkRenderPassImpl(VkCommandEncoderImpl encoder, VkGpuTextureView color, VkGpuTextureView depth) {
 		this(encoder, color, null, depth);
 	}
@@ -90,35 +84,6 @@ final class VkRenderPassImpl implements RenderPass {
 
 	@Override
 	public void setPipeline(RenderPipeline renderPipeline) {
-		VeloVkExtras.PassHook h = hook;
-		if (h != null) {
-			VeloVkExtras.Swap swap = h.pipeline(this, gameColor, depth, renderPipeline);
-			if (swap != null) {
-				renderPipeline = swap.pipeline();
-				if (swap.colors() != lastSwapColors) {
-					// the same array again keeps the same extra array: VkStream goes on rendering (it compares it by identity)
-					GpuTextureView[] c = swap.colors();
-					VkGpuTextureView[] extra = new VkGpuTextureView[c.length - 1];
-					for (int i = 1; i < c.length; i++) {
-						extra[i - 1] = (VkGpuTextureView) c[i];
-					}
-					lastSwapColors = c;
-					lastSwapExtra = extra;
-				}
-				targets((VkGpuTextureView) swap.colors()[0], lastSwapExtra);
-				swapped = true;
-				pipeline = encoder.device.pipelines.get(renderPipeline);
-				Texture current = encoder.device.slot("Sampler0").texture;
-				if (current != null) {
-					h.textureBound(this, "Sampler0", current.view(), current.sampler());
-				}
-				return;
-			}
-			if (swapped) {
-				swapped = false;
-				targets(gameColor, null);
-			}
-		}
 		pipeline = encoder.device.pipelines.get(renderPipeline);
 	}
 
@@ -131,9 +96,6 @@ final class VkRenderPassImpl implements RenderPass {
 			Texture texture = slot.texture;
 			if (texture == null || texture.view() != view || texture.sampler() != sampler) {
 				slot.texture = new Texture((VkGpuTextureView) view, (VkGpuSampler) sampler);
-			}
-			if (swapped && hook != null) {
-				hook.textureBound(this, name, view, sampler);
 			}
 		}
 	}

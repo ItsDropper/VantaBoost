@@ -70,9 +70,6 @@ final class VkCommandEncoderImpl implements CommandEncoder {
 		MemoryUtil.nmemFree(pushed);
 	}
 
-	/** Inside {@link VeloVkExtras.PassHook#opening}: passes opened there aren't the game's. */
-	private static boolean hooking;
-
 	private void checkNoPass() {
 		if (passOpen) {
 			throw new IllegalStateException("Close the existing render pass before performing additional commands");
@@ -93,16 +90,6 @@ final class VkCommandEncoderImpl implements CommandEncoder {
 		if (color.isClosed() || depth != null && depth.isClosed()) {
 			throw new IllegalStateException("Render pass attachment is closed");
 		}
-		VeloVkExtras.PassHook hook = VeloVkExtras.passHook;
-		if (hook != null && clearColor.isEmpty() && clearDepth.isEmpty() && !hooking) {
-			hooking = true;
-			try {
-				hook.opening(label, color, depth);
-			} finally {
-				hooking = false;
-			}
-			checkNoPass();
-		}
 		passOpen = true;
 		VkGpuTextureView colorView = (VkGpuTextureView) color;
 		VkGpuTextureView depthView = (VkGpuTextureView) depth;
@@ -112,7 +99,6 @@ final class VkCommandEncoderImpl implements CommandEncoder {
 					(float) clearDepth.orElse(1.0));
 		}
 		VkRenderPassImpl pass = new VkRenderPassImpl(this, colorView, depthView);
-		pass.hook = hooking ? null : hook;
 		return pass;
 	}
 
