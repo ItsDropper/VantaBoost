@@ -524,3 +524,23 @@ The initial repository commit established project structure only and made no per
 Polydium advertises a Vulkan backport for Minecraft 1.21.11 and Sodium compatibility. Its repository is licensed under PolyForm Shield 1.0.0, whose non-compete clause creates a material licensing conflict for integrating its implementation into an independent competing performance mod. VantaBoost will not copy, derive from, bundle, or add a runtime/API dependency on Polydium without explicit permission and appropriate review.
 
 A genuine in-tree Vulkan backend is not a small mixin optimization. It requires a coherent graphics-device, resource, pipeline, command submission, synchronization, swapchain, shader, reload, and Sodium/mod compatibility implementation. No Vulkan backend is implemented by VB-R25. See [VULKAN_BACKEND.md](VULKAN_BACKEND.md) for the independent implementation gates.
+
+
+### [VB-VK1] Initial Minecraft 1.21.11 Vulkan backend port
+
+- Status: Implemented — initial vanilla renderer port; build and runtime validation pending
+- Target Minecraft version: 1.21.11
+- Subsystem: Graphics backend, GPU resources, command submission and presentation
+- Source paths: `vulkan-backend/src/client/java/dev/itsdropper/vantaboost/vulkan/core`, `.../mc`, `.../mixin`; `vulkan-backend/build.gradle`; root Loom packaging configuration
+- Upstream source: Velo Client's 1.21.11 Vulkan implementation, MIT licensed. The original notice is preserved in `vulkan-backend/LICENSE-MIT.txt`. No Polydium source is used.
+- Root cause / motivation: VantaBoost's existing renderer is OpenGL-only. A Vulkan backend requires a full graphics-device implementation and startup interception, not an FPS toggle or a small draw-call mixin.
+- Hypothesis: A separate Yarn-mapped subproject can port the 1.21.11 Vulkan implementation without changing VantaBoost's official-Mojang-mapped source set. This is an integration/correctness hypothesis, not a performance claim.
+- Implementation: Added Vulkan 1.3 device and swapchain setup, VMA allocation, Minecraft GPU device/resources, command encoder, render passes, shader/pipeline compilation, command stream, frame synchronization and presentation. Replaced upstream launcher bootstrap with a VantaBoost-owned opt-in selector using `-Dvantaboost.vulkan=true`. OpenGL remains the default and is selected when the pre-window capability probe refuses Vulkan.
+- Deliberate exclusions: Sodium terrain integration was removed from this first slice. No Sodium 0.8.12 compatibility is claimed. Iris, shader packs and broad third-party GL compatibility are not implemented.
+- Device requirements: Vulkan 1.3, swapchain, push descriptors and compatible presentation support. shaderc/VMA natives are bundled for Windows and Linux only. The current upstream selection policy prefers discrete GPUs.
+- Baseline and performance evidence: No Vulkan benchmark exists. No FPS gain is claimed. CPU and GPU timing must be collected separately with controlled scenes and repeated trials.
+- Build evidence: Initial CI run `49002057235` failed during Gradle dependency resolution because the assumed `remappedElements` project configuration was not exposed by Loom. Replaced it with an explicit `vulkanRemappedElements` outgoing configuration publishing the backend's `remapJar`. The corrected revision still requires a fresh CI build.
+- Runtime validation: Not yet performed. Required checks include OpenGL-default launch, Vulkan vanilla launch, resize/fullscreen, resource reload, world transition, shutdown and visual correctness.
+- Compatibility risks: Mixin redirection is version-sensitive. Unredirected OpenGL calls from mods can fail when Vulkan is active. Device initialization failure after creating a no-API window cannot safely fall back to OpenGL in the same process.
+- Rollback condition: Keep Vulkan opt-in. Disable/remove the backend if the build cannot produce a correctly nested remapped jar, if vanilla rendering is incorrect, or if lifecycle/resource bugs appear.
+- Decision: Continue as an experimental port. Do not merge as production-ready and do not claim a performance improvement until build, launch, visual and benchmark gates pass.
