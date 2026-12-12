@@ -24,10 +24,5 @@
     "fabricloader": ">=0.18.1",
     "minecraft": "~1.21.11",
     "java": ">=21"
-  },
-  "jars": [
-    {
-      "file": "META-INF/jars/vantaboost-vulkan-0.1.0.jar"
-    }
-  ]
+  }
 }
