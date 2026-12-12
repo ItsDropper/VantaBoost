@@ -1,51 +1,51 @@
-# Vulkan backend feasibility
+# Vulkan backend
 
 **Target:** Minecraft 1.21.11, Fabric, Java 21  
-**Status:** Research and measurement stage. VantaBoost does not contain a Vulkan renderer.
+**Status:** Initial backend port in review. Not yet build- or runtime-validated.
 
-## Why this is not a renderer toggle
+## Architecture
 
-VantaBoost currently runs inside Minecraft's existing client renderer. Replacing OpenGL with Vulkan requires ownership of the complete graphics path, not a few mixins around draw calls. A viable implementation must cover:
+VantaBoost's main project uses official Mojang mappings. The backend source uses Yarn names for Minecraft 1.21.11, so it lives in the separate `vulkan-backend` Loom subproject with Yarn `1.21.11+build.6`. The backend is packaged as a nested Fabric mod; the main project's mappings and source tree remain unchanged.
 
-- Device and swapchain creation, recreation, and loss handling.
-- GPU resource allocation and lifetime for buffers, images, samplers, and pipelines.
-- Command recording and submission, frame contexts, fences, semaphores, and presentation.
-- Shader and render-pipeline translation or reuse.
-- Resource reloads, window resize, world transitions, and shutdown.
-- Sodium terrain rendering and the compatibility contract used by other rendering mods.
+The port currently includes:
 
-A partial backend that only handles terrain or only redirects selected GL calls is not a correct replacement. It risks broken third-party rendering and hidden synchronization costs.
+- Vulkan 1.3 instance/device selection and surface/swapchain setup.
+- VMA-backed GPU allocation.
+- Minecraft `GpuDevice`, buffers, textures, samplers, fences, queries, command encoder and render passes.
+- Vulkan pipeline compilation and shader translation.
+- Command stream, frame synchronization and presentation.
+- Startup interception for Minecraft's window and graphics-device creation, plus a limited set of OpenGL calls that mods may still issue.
 
-## Existing implementation considered
+The OpenGL renderer remains the default. Vulkan is explicitly selected with `-Dvantaboost.vulkan=true`. The capability probe runs before the window is created. If the loader or required device capabilities are unavailable, startup stays on OpenGL. If Vulkan device creation fails after a no-API window has been created, startup aborts with an actionable error because switching to OpenGL at that point is not safe.
 
-Polydium's public project description advertises a Vulkan backport for Minecraft 1.21.11 and compatibility with Sodium. Its source repository is licensed under **PolyForm Shield 1.0.0**, which includes a non-compete clause.
+## Source and license
 
-VantaBoost is an independent Minecraft performance mod. Integrating, bundling, deriving from, or adding a runtime/API dependency on Polydium without explicit permission could create a licensing conflict. Therefore this repository does not copy Polydium source, depend on its classes, or treat its backend as VantaBoost's implementation. This is an engineering precaution, not legal advice. Any future direct integration requires written permission and appropriate review.
+The initial 1.21.11 renderer implementation is ported from the MIT-licensed Velo Client Vulkan backend:
 
-References:
-- [Polydium repository](https://github.com/Polyfrost/Polydium)
-- [Polydium license](https://github.com/Polyfrost/Polydium/blob/main/LICENSE.md)
-- [PolyForm Shield 1.0.0](https://polyformproject.org/licenses/shield/1.0.0/)
+- [Velo Client source](https://github.com/velo345/velo-client)
+- [Velo Client MIT license](https://github.com/velo345/velo-client/blob/main/LICENSE)
 
-## Current measurement prerequisite
+The original MIT notice is preserved in `vulkan-backend/LICENSE-MIT.txt`. This port does not copy, depend on, or derive from Polydium.
 
-VB-R25 adds optional OpenGL 3.3 timestamp queries to the existing F8 frame capture. It measures the GPU timeline interval around rendered `Minecraft.runTick(true)` calls and polls query results without waiting for the GPU.
+## Current limitations
 
-It deliberately refuses to label the result as OpenGL GPU timing when Polydium or VulkanMod is installed. It does not measure Vulkan. Use a Vulkan-aware external profiler for Vulkan runs until VantaBoost has an independently implemented backend and Vulkan timestamp-query support.
+This is not a finished replacement for Sodium or a drop-in compatible renderer for every mod.
 
-## Independent implementation gates
+- **Sodium terrain integration is not included yet.** The first slice removes Velo's Sodium adapter rather than assuming it matches VantaBoost's installed Sodium build.
+- Iris/shader-pack support is not integrated.
+- Mods that issue OpenGL calls outside the currently redirected call sites may fail under Vulkan.
+- The backend requires Vulkan 1.3, swapchain support, `VK_KHR_push_descriptor`, and the required dynamic-rendering features.
+- The current upstream device-selection policy prefers discrete GPUs. The backend bundles shaderc and VMA natives for Windows and Linux; macOS is not included.
+- No FPS improvement is claimed. There are no controlled Vulkan-versus-OpenGL benchmark results yet.
 
-1. **Prove the need.** Collect CPU frame-loop time, OpenGL GPU timestamp intervals, GPU utilization, and present/frame pacing across identical scenes. If the current renderer is CPU-bound, a Vulkan backend may not improve the limiting path.
-2. **Choose a lawful implementation source.** Obtain a separately licensed backend suitable for integration, secure written permission from the relevant rights holder, or build an independent implementation without deriving from restricted code.
-3. **Prove the integration boundary.** Inspect the exact 1.21.11 Minecraft renderer and Sodium source. Identify every GL-owned resource and command path that would need a Vulkan equivalent. No guessed mixin targets.
-4. **Build a standalone renderer spike.** Validate device creation, swapchain lifecycle, frame submission, synchronization, resize, and device-loss handling before connecting world rendering.
-5. **Integrate rendering incrementally.** Start with a controlled vanilla scene, then Sodium terrain, entities, block entities, particles, GUI, shaders, and third-party renderers. Every stage must preserve output and resource lifetime.
-6. **Benchmark against the same OpenGL build.** Compare GPU time, CPU submission time, p50/p95/p99 frame times, 1% lows, utilization, and frame pacing over repeated runs. Accept only measured wins without visual or compatibility regressions.
+## Validation gates
 
-## Explicit non-goals
+1. Build both Loom projects and verify the backend is nested in the final VantaBoost JAR.
+2. Run the existing OpenGL path with the backend present and Vulkan disabled.
+3. Launch vanilla rendering with Vulkan enabled on a supported device.
+4. Verify resize, fullscreen changes, resource reload, world transitions, frame pacing and shutdown.
+5. Integrate Sodium against one exact supported 1.21.11 Sodium artifact. Verify chunk uploads, terrain draws and resource lifetime before enabling it.
+6. Add other renderer/mod compatibility only after their actual GL call paths are audited.
+7. Compare identical scenes and settings using CPU frame time, GPU time, p50/p95/p99, 1% lows, utilization and frame pacing. Keep Vulkan opt-in unless results show a repeatable improvement without correctness regressions.
 
-- No claim that Vulkan is automatically faster.
-- No Vulkan implementation hidden behind a system property.
-- No copying or bundling Polydium.
-- No second chunk-visibility system that duplicates Sodium.
-- No FPS claim from compilation or source inspection.
+Compilation alone does not establish correct rendering, and correct rendering alone does not establish an FPS gain.
