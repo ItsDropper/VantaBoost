@@ -1,0 +1,52 @@
+plugins {
+    id "net.fabricmc.fabric-loom-remap" version "1.14.10"
+}
+
+group = "dev.itsdropper"
+version = "0.1.0"
+base { archivesName = "vantaboost-vulkan" }
+
+repositories {
+    maven { url = "https://maven.fabricmc.net/" }
+    mavenCentral()
+}
+
+loom {
+    splitEnvironmentSourceSets()
+    mods {
+        vantaboost_vulkan {
+            sourceSet sourceSets.main
+            sourceSet sourceSets.client
+        }
+    }
+}
+
+dependencies {
+    minecraft "com.mojang:minecraft:1.21.11"
+    mappings "net.fabricmc:yarn:1.21.11+build.6:v2"
+    modImplementation "net.fabricmc:fabric-loader:0.18.1"
+
+    // Match Minecraft 1.21.11's bundled LWJGL ABI.
+    implementation "org.lwjgl:lwjgl-vulkan:3.3.3"
+    implementation "org.lwjgl:lwjgl-shaderc:3.3.3"
+    implementation "org.lwjgl:lwjgl-vma:3.3.3"
+    include "org.lwjgl:lwjgl-vulkan:3.3.3"
+    include "org.lwjgl:lwjgl-shaderc:3.3.3"
+    include "org.lwjgl:lwjgl-vma:3.3.3"
+
+    for (platform in ["natives-windows", "natives-linux"]) {
+        runtimeOnly "org.lwjgl:lwjgl-shaderc:3.3.3:${platform}"
+        runtimeOnly "org.lwjgl:lwjgl-vma:3.3.3:${platform}"
+        include "org.lwjgl:lwjgl-shaderc:3.3.3:${platform}"
+        include "org.lwjgl:lwjgl-vma:3.3.3:${platform}"
+    }
+}
+
+java {
+    toolchain { languageVersion = JavaLanguageVersion.of(21) }
+    withSourcesJar()
+}
+tasks.withType(JavaCompile).configureEach {
+    options.release = 21
+    options.encoding = "UTF-8"
+}

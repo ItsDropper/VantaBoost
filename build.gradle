@@ -19,6 +19,9 @@ dependencies {
     mappings loom.officialMojangMappings()
 
     modImplementation "net.fabricmc:fabric-loader:${project.loader_version}"
+
+    // The Vulkan backend is built with its own Yarn-mapped Loom project and nested as a separate Fabric mod.
+    include project(path: ":vulkan-backend", configuration: "remappedElements")
     modCompileOnly "io.github.llamalad7:mixinextras-fabric:0.5.0"
     annotationProcessor "io.github.llamalad7:mixinextras-fabric:0.5.0"
 
