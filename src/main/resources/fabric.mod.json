@@ -4,7 +4,9 @@
   "version": "${version}",
   "name": "VantaBoost",
   "description": "A standalone Minecraft performance mod built around measured optimizations.",
-  "authors": ["ItsDropper"],
+  "authors": [
+    "ItsDropper"
+  ],
   "license": "MIT",
   "environment": "client",
   "mixins": [
@@ -14,7 +16,12 @@
     }
   ],
   "entrypoints": {
-    "main": ["dev.itsdropper.vantaboost.VantaBoost"]
+    "main": [
+      "dev.itsdropper.vantaboost.VantaBoost"
+    ],
+    "client": [
+      "dev.itsdropper.vantaboost.VantaBoostClient"
+    ]
   },
   "depends": {
     "fabricloader": ">=0.18.1",
