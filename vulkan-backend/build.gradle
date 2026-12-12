@@ -8,6 +8,7 @@ base { archivesName = "vantaboost-vulkan" }
 
 repositories {
     maven { url = "https://maven.fabricmc.net/" }
+    maven { url = "https://api.modrinth.com/maven" }
     mavenCentral()
 }
 
@@ -25,6 +26,8 @@ dependencies {
     minecraft "com.mojang:minecraft:1.21.11"
     mappings "net.fabricmc:yarn:1.21.11+build.6:v2"
     modImplementation "net.fabricmc:fabric-loader:0.18.1"
+    // Compile against the exact Fabric 1.21.11 Sodium 0.8.12 API; runtime remains user-provided.
+    modCompileOnly "maven.modrinth:sodium:NFkjnzWE"
 
     // Match Minecraft 1.21.11's bundled LWJGL ABI.
     implementation "org.lwjgl:lwjgl-vulkan:3.3.3"

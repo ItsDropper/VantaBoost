@@ -42,6 +42,7 @@ public final class VkGpuDevice implements GpuDevice {
 	final VkPresenter presenter;
 	final VkTimerPool timers;
 	private final VkCommandEncoderImpl encoder;
+	private SodiumTerrain terrain;
 	private final java.util.HashMap<String, VkSlot> slots = new java.util.HashMap<>();
 	/** The names Minecraft passes are mostly the same string objects: found by identity before by content. */
 	private final java.util.IdentityHashMap<String, VkSlot> slotsByName = new java.util.IdentityHashMap<>();
@@ -332,10 +333,28 @@ public final class VkGpuDevice implements GpuDevice {
 	public void clearPipelineCache() {
 		stream.submit(0, 0);
 		vkDeviceWaitIdle(core.device);
+		if (terrain != null) {
+			terrain.clear();
+		}
 		pipelines.clear();
 	}
 
+ 
+    /** Sodium's terrain programs are rebuilt on next use. */
+    public void forgetTerrain() {
+        if (terrain != null) {
+            stream.submit(0, 0);
+            vkDeviceWaitIdle(core.device);
+            terrain.clear();
+        }
+    }
 
+    public SodiumTerrain terrain() {
+        if (terrain == null) {
+            terrain = new SodiumTerrain(this);
+        }
+        return terrain;
+    }
 
 	@Override
 	public List<String> getEnabledExtensions() {
@@ -352,6 +371,9 @@ public final class VkGpuDevice implements GpuDevice {
 		VkBoot.closed();
 		stream.submit(0, 0);
 		vkDeviceWaitIdle(core.device);
+		if (terrain != null) {
+			terrain.close();
+		}
 		pipelines.close();
 		presenter.close();
 		// the rest dies with the process: Minecraft is shutting down and still holds its textures and buffers

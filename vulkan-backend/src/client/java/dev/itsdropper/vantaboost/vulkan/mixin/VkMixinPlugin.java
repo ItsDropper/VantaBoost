@@ -3,6 +3,8 @@ package dev.itsdropper.vantaboost.vulkan.mixin;
 import java.util.List;
 import java.util.Set;
 
+import net.fabricmc.loader.api.FabricLoader;
+
 import org.objectweb.asm.Opcodes;
 import org.objectweb.asm.tree.AbstractInsnNode;
 import org.objectweb.asm.tree.ClassNode;
@@ -19,6 +21,8 @@ public final class VkMixinPlugin implements IMixinConfigPlugin {
     private static final Logger LOGGER = LoggerFactory.getLogger("vantaboost-vulkan");
     private static final String BOOT = "dev/itsdropper/vantaboost/vulkan/VkBoot";
     private static final String DEVICE = "Lcom/mojang/blaze3d/systems/GpuDevice;";
+    private static final String SODIUM = "dev/itsdropper/vantaboost/vulkan/VkSodium";
+    private static final String SODIUM_GL_DEVICE = "net/caffeinemc/mods/sodium/client/gl/device/GLRenderDevice";
     private boolean enabled;
 
     @Override public void onLoad(String mixinPackage) {
@@ -29,7 +33,7 @@ public final class VkMixinPlugin implements IMixinConfigPlugin {
     }
 
     @Override public boolean shouldApplyMixin(String targetClassName, String mixinClassName) {
-        return enabled;
+        return enabled && (!mixinClassName.contains(".mixin.sodium.") || FabricLoader.getInstance().isModLoaded("sodium"));
     }
 
     @Override public void postApply(String targetClassName, ClassNode target, String mixinClassName, IMixinInfo mixinInfo) {
@@ -52,6 +56,35 @@ public final class VkMixinPlugin implements IMixinConfigPlugin {
                     call.name = "createDevice";
                     call.desc = call.desc.substring(0, call.desc.length() - 1) + DEVICE;
                     glBackend = null;
+                    changed++;
+                    continue;
+                }
+                if (call.getOpcode() == Opcodes.INVOKESPECIAL && call.name.equals("<init>")
+                        && call.owner.equals(SODIUM_GL_DEVICE) && method.name.equals("<clinit>")) {
+                    AbstractInsnNode dup = call.getPrevious();
+                    if (dup != null && dup.getOpcode() == Opcodes.DUP && dup.getPrevious() instanceof TypeInsnNode created
+                            && created.getOpcode() == Opcodes.NEW && created.desc.equals(SODIUM_GL_DEVICE)) {
+                        method.instructions.remove(created);
+                        method.instructions.remove(dup);
+                        call.setOpcode(Opcodes.INVOKESTATIC);
+                        call.owner = SODIUM;
+                        call.name = "createRenderDevice";
+                        call.desc = "()Lnet/caffeinemc/mods/sodium/client/gl/device/RenderDevice;";
+                        changed++;
+                    }
+                    continue;
+                }
+                if (call.getOpcode() == Opcodes.INVOKESTATIC && call.owner.equals("org/lwjgl/opengl/GL20C")
+                        && call.name.equals("glGenBuffers") && call.desc.equals("()I")) {
+                    call.owner = SODIUM;
+                    call.name = "genBuffer";
+                    changed++;
+                    continue;
+                }
+                if (call.getOpcode() == Opcodes.INVOKESTATIC && call.owner.equals("org/lwjgl/opengl/GL")
+                        && call.name.equals("getCapabilities") && marker.equals("RedirectSodiumConfigMixin")) {
+                    call.owner = SODIUM;
+                    call.name = "capabilities";
                     changed++;
                     continue;
                 }

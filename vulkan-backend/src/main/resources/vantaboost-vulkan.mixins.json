@@ -11,7 +11,15 @@
     "RedirectTrenderScissorsMixin",
     "RedirectTrenderScreenMixin",
     "RedirectWindowMixin",
-    "VertexFormatAlignMixin"
+    "VertexFormatAlignMixin",
+    "sodium.GlContextInfoMixin",
+    "sodium.MappedStagingBufferMixin",
+    "sodium.ShaderChunkRendererMixin",
+    "sodium.RedirectRenderDeviceMixin",
+    "sodium.RedirectGlBufferMixin",
+    "sodium.RedirectSodiumConfigMixin"
   ],
-  "injectors": { "defaultRequire": 1 }
+  "injectors": {
+    "defaultRequire": 1
+  }
 }
