@@ -63,6 +63,15 @@ final class VkPresenter {
 	private int statIdleWaits;
 	private int statFenceWaits;
 	private int statAcquires;
+	private long statAcquireReuseWaitNanos;
+	private long statAcquireReuseWaitMaxNanos;
+	private int statAcquireReuseWaits;
+	private long statHandoffReuseWaitNanos;
+	private long statHandoffReuseWaitMaxNanos;
+	private int statHandoffReuseWaits;
+	private long statAsyncAcquireNanos;
+	private long statAsyncAcquireMaxNanos;
+	private int statAsyncAcquires;
 	private final long[] endFrameHistogram = new long[32];
 
 	VkPresenter(VkCore core, VkStream stream, VkTimerPool timers) {
@@ -120,7 +129,14 @@ final class VkPresenter {
 				}
 				result = queuePresent(image);
 				if (result == VK_SUCCESS) {
+					long acquireStart = STATS ? System.nanoTime() : 0;
 					acquired = acquire(acquireSemaphores[use]);
+					if (STATS) {
+						long elapsed = System.nanoTime() - acquireStart;
+						statAsyncAcquireNanos += elapsed;
+						statAsyncAcquireMaxNanos = Math.max(statAsyncAcquireMaxNanos, elapsed);
+						statAsyncAcquires++;
+					}
 				}
 			} catch (RuntimeException e) {
 				result = VK_ERROR_UNKNOWN;
@@ -309,15 +325,20 @@ final class VkPresenter {
 			endFrameHistogram[histogramBucket(elapsed)]++;
 			if (++statFrames == 2000) {
 				org.slf4j.LoggerFactory.getLogger("vantaboost-vulkan").info(
-						"present CPU per endFrame: avg {} ms, p95 <= {} ms, p99 <= {} ms, max {} ms; idle waits: {} avg {} ms, max {} ms; frame-fence waits: {} avg {} ms, max {} ms; synchronous acquire: {} avg {} ms, max {} ms",
+						"present CPU per endFrame: avg {} ms, p95 <= {} ms, p99 <= {} ms, max {} ms; idle waits: {} avg {} ms, max {} ms; frame-fence waits: {} avg {} ms, max {} ms; synchronous acquire: {} avg {} ms, max {} ms; async acquire: {} avg {} ms, max {} ms; acquire-semaphore reuse waits: {} avg {} ms, max {} ms; handoff semaphore waits: {} avg {} ms, max {} ms",
 						statEndFrameNanos / 2_000_000.0, histogramPercentile(0.95) / 1000.0, histogramPercentile(0.99) / 1000.0, statEndFrameMaxNanos / 1e6,
 						statIdleWaits, statIdleWaitNanos / 1e6 / Math.max(1, statIdleWaits), statIdleWaitMaxNanos / 1e6,
 						statFenceWaits, statFenceWaitNanos / 1e6 / Math.max(1, statFenceWaits), statFenceWaitMaxNanos / 1e6,
-						statAcquires, statAcquireNanos / 1e6 / Math.max(1, statAcquires), statAcquireMaxNanos / 1e6);
+						statAcquires, statAcquireNanos / 1e6 / Math.max(1, statAcquires), statAcquireMaxNanos / 1e6,
+						statAsyncAcquires, statAsyncAcquireNanos / 1e6 / Math.max(1, statAsyncAcquires), statAsyncAcquireMaxNanos / 1e6,
+						statAcquireReuseWaits, statAcquireReuseWaitNanos / 1e6 / Math.max(1, statAcquireReuseWaits), statAcquireReuseWaitMaxNanos / 1e6,
+						statHandoffReuseWaits, statHandoffReuseWaitNanos / 1e6 / Math.max(1, statHandoffReuseWaits), statHandoffReuseWaitMaxNanos / 1e6);
 				statFrames = 0;
 				statEndFrameNanos = statEndFrameMaxNanos = statIdleWaitNanos = statIdleWaitMaxNanos = 0;
 				statFenceWaitNanos = statFenceWaitMaxNanos = statAcquireNanos = statAcquireMaxNanos = 0;
-				statIdleWaits = statFenceWaits = statAcquires = 0;
+				statIdleWaits = statFenceWaits = statAcquires = statAcquireReuseWaits = statHandoffReuseWaits = statAsyncAcquires = 0;
+				statAcquireReuseWaitNanos = statAcquireReuseWaitMaxNanos = statHandoffReuseWaitNanos = statHandoffReuseWaitMaxNanos = 0;
+				statAsyncAcquireNanos = statAsyncAcquireMaxNanos = 0;
 				java.util.Arrays.fill(endFrameHistogram, 0);
 			}
 		}
@@ -373,7 +394,14 @@ final class VkPresenter {
 	/** A semaphore can signal again once the submission that waited on it is finished. */
 	private void reusable(int index) {
 		if (acquireSerials[index] > 0) {
+			long waitStart = STATS ? System.nanoTime() : 0;
 			stream.await(acquireSerials[index], -1);
+			if (STATS) {
+				long waited = System.nanoTime() - waitStart;
+				statAcquireReuseWaitNanos += waited;
+				statAcquireReuseWaitMaxNanos = Math.max(statAcquireReuseWaitMaxNanos, waited);
+				statAcquireReuseWaits++;
+			}
 		}
 	}
 
@@ -407,7 +435,14 @@ final class VkPresenter {
 		int next = (semaphore + 1) % acquireSemaphores.length;
 		// the semaphore the thread signals next was last waited on by a submission that is done by now (or by this one)
 		if (acquireSerials[next] > 0 && acquireSerials[next] < submission.serial()) {
+			long waitStart = STATS ? System.nanoTime() : 0;
 			stream.await(acquireSerials[next], -1);
+			if (STATS) {
+				long waited = System.nanoTime() - waitStart;
+				statHandoffReuseWaitNanos += waited;
+				statHandoffReuseWaitMaxNanos = Math.max(statHandoffReuseWaitMaxNanos, waited);
+				statHandoffReuseWaits++;
+			}
 		}
 		synchronized (this) {
 			toSubmit = submission;
