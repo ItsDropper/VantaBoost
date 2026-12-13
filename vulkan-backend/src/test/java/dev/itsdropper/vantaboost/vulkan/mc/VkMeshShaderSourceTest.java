@@ -35,13 +35,10 @@ class VkMeshShaderSourceTest {
         assertTrue(task.contains("binding = 8, std430) readonly buffer RegionGroupData"));
         assertTrue(task.contains("regionGroups[gl_WorkGroupID.x]"));
         assertTrue(task.contains("veloPayload.regionIndex = veloRegionIndex"));
-        assertTrue(task.contains("binding = 8, std430) readonly buffer RegionBatchData"));
-        assertTrue(task.contains("regionBatchCommands[firstCommand.regionIndex]"));
         assertTrue(task.contains("veloRegionVisible"));
         assertTrue(task.contains("regionUpper = vec3(firstRegion.regionX + 130.0, firstRegion.regionY + 66.0, firstRegion.regionZ + 130.0)"));
         assertTrue(task.contains("lane < veloDrawCount"));
 
-        assertTrue(task.contains("regionCommands[command.regionIndex]"));
     }
 
     @Test
