@@ -347,12 +347,14 @@ public final class SodiumTerrain {
 		if (pendingEntries == 0) return;
 		VkStream.Slice aggregate = device.stream.allocateForGpu(pendingMeshBytes);
 		MemoryUtil.memCopy(pendingStagingAddress, aggregate.address, pendingMeshBytes);
+		long drawBuffer = aggregate.buffer;
+		long drawOffset = aggregate.offset;
 		VkStream.Slice regionAggregate = device.stream.allocateForGpu(pendingRegionBytes);
 		MemoryUtil.memCopy(pendingRegionStagingAddress, regionAggregate.address, pendingRegionBytes);
 		pendingPipeline.draw(pendingCommands,
 				pendingGlobalsBuffer, pendingGlobalsOffset, pendingGlobalsRange,
 				pendingBlocks, pendingLight,
-				aggregate.buffer, aggregate.offset, pendingMeshBytes,
+				drawBuffer, drawOffset, pendingMeshBytes,
 				regionAggregate.buffer, regionAggregate.offset, pendingRegionBytes,
 				pendingProjection, pendingModelView, pendingMeshCount);
 		device.stream.statDraws -= pendingEntries - 1;
