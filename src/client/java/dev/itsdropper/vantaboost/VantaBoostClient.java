@@ -16,6 +16,7 @@ public final class VantaBoostClient implements ClientModInitializer {
                     "dev.itsdropper.vantaboost.vulkan.VulkanBackendPreflight", true,
                     Thread.currentThread().getContextClassLoader()
             );
+            preflight.getMethod("installIntoInstanceFolder").invoke(null);
             Object result = preflight.getMethod("probe").invoke(null);
             Class<?> type = result.getClass();
             boolean supported = (boolean) type.getMethod("supported").invoke(result);
