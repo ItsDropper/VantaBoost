@@ -87,6 +87,11 @@ final class VkMeshPipeline implements AutoCloseable {
 				int currentTime;
 			};
 			taskPayloadSharedEXT VeloTaskPayload veloPayload;
+			shared uint veloHashKeys[512];
+			shared uint veloHashValues[512];
+			shared uint veloUniqueVertices[252];
+			shared uint veloOccurrenceMap[252];
+			shared uint veloUniqueCount;
 			shared uint veloMaxMeshGroups;
 			shared uint veloVisibleCount;
 			shared uint veloRegionVisible;
@@ -259,19 +264,67 @@ final class VkMeshPipeline implements AutoCloseable {
 				uint vertexCount = min(252u, draw.indexCount - firstIndex);
 				vertexCount -= vertexCount % 3u;
 				uint primitiveCount = vertexCount / 3u;
-				SetMeshOutputsEXT(vertexCount, primitiveCount);
-				barrier();
 				VertexData vertices = VertexData(drawRegion.vertexAddress);
 				IndexData indices = IndexData(drawRegion.indexAddress);
 				ChunkDataRef chunkData = ChunkDataRef(drawRegion.chunkAddress);
+
+				// Build a workgroup-local vertex cache. The table is twice the maximum
+				// index count, so linear probing always has free slots at <= 50% load.
+				for (uint slot = gl_LocalInvocationIndex; slot < 512u; slot += gl_WorkGroupSize.x) {
+					veloHashKeys[slot] = 0xffffffffu;
+				}
+				if (gl_LocalInvocationIndex == 0u) veloUniqueCount = 0u;
+				barrier();
+
 				for (uint i = gl_LocalInvocationIndex; i < vertexCount; i += gl_WorkGroupSize.x) {
 					uint index = indices.indexWords[draw.firstIndex + firstIndex + i];
 					uint vertexIndex = uint(int(index) + draw.vertexOffset);
-					processVertex(vertexIndex, i, draw, drawRegion, vertices, chunkData);
+					uint hash = (vertexIndex * 2654435761u) & 511u;
+					for (uint probe = 0u; probe < 512u; probe++) {
+						uint slot = (hash + probe) & 511u;
+						uint previous = atomicCompSwap(veloHashKeys[slot], 0xffffffffu, vertexIndex);
+						if (previous == 0xffffffffu || previous == vertexIndex) break;
+					}
+				}
+				barrier();
+
+				// Assign one compact output index per occupied hash slot. This separate
+				// pass avoids publishing a key before its output index is initialized.
+				for (uint slot = gl_LocalInvocationIndex; slot < 512u; slot += gl_WorkGroupSize.x) {
+					uint key = veloHashKeys[slot];
+					if (key != 0xffffffffu) {
+						uint unique = atomicAdd(veloUniqueCount, 1u);
+						veloHashValues[slot] = unique;
+						veloUniqueVertices[unique] = key;
+					}
+				}
+				barrier();
+
+				for (uint i = gl_LocalInvocationIndex; i < vertexCount; i += gl_WorkGroupSize.x) {
+					uint index = indices.indexWords[draw.firstIndex + firstIndex + i];
+					uint vertexIndex = uint(int(index) + draw.vertexOffset);
+					uint hash = (vertexIndex * 2654435761u) & 511u;
+					for (uint probe = 0u; probe < 512u; probe++) {
+						uint slot = (hash + probe) & 511u;
+						uint key = veloHashKeys[slot];
+						if (key == vertexIndex) {
+							veloOccurrenceMap[i] = veloHashValues[slot];
+							break;
+						}
+					}
+				}
+				barrier();
+
+				SetMeshOutputsEXT(veloUniqueCount, primitiveCount);
+				barrier();
+				for (uint i = gl_LocalInvocationIndex; i < veloUniqueCount; i += gl_WorkGroupSize.x) {
+					processVertex(veloUniqueVertices[i], i, draw, drawRegion, vertices, chunkData);
 				}
 				for (uint primitive = gl_LocalInvocationIndex; primitive < primitiveCount; primitive += gl_WorkGroupSize.x) {
 					gl_PrimitiveTriangleIndicesEXT[primitive] =
-							uvec3(primitive * 3u, primitive * 3u + 1u, primitive * 3u + 2u);
+						uvec3(veloOccurrenceMap[primitive * 3u],
+							veloOccurrenceMap[primitive * 3u + 1u],
+							veloOccurrenceMap[primitive * 3u + 2u]);
 				}
 			}
 			""";
