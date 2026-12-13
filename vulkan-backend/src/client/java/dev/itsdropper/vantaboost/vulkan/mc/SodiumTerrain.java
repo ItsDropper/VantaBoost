@@ -340,6 +340,7 @@ public final class SodiumTerrain {
 	private int pendingEntries;
 	private long pendingMeshBytes;
 	private int pendingMeshCount;
+	private int pendingTaskGroupCount;
 	private final long descriptors = MemoryUtil.nmemCalloc(16, VkPipelines.DESCRIPTOR_STRIDE);
 
 	SodiumTerrain(VkGpuDevice device) {
@@ -362,12 +363,13 @@ public final class SodiumTerrain {
 				drawBuffer, drawOffset, pendingMeshBytes,
 				regionTable.handle(), 0, regionTableBytes,
 				regionAggregate.buffer, regionAggregate.offset, pendingRegionBytes,
-				pendingProjection, pendingModelView, pendingMeshCount);
+				pendingProjection, pendingModelView, pendingTaskGroupCount);
 		device.stream.statDraws -= pendingEntries - 1;
 		pendingEntries = 0;
 		pendingMeshBytes = 0;
 		pendingRegionBytes = 0;
 		pendingMeshCount = 0;
+		pendingTaskGroupCount = 0;
 		pendingCommands = null;
 		pendingPipeline = null;
 		pendingBlocks = pendingLight = null;
@@ -378,13 +380,8 @@ public final class SodiumTerrain {
 		}
 	}
 
-	static int alignedMeshEntries(int count) {
-		int groupSize = VkMeshPipeline.TASK_GROUP_SIZE;
-		return (count + groupSize - 1) & -groupSize;
-	}
-
-	private static long alignedMeshBytes(int count) {
-		return (long) alignedMeshEntries(count) * VkMeshPipeline.DRAW_RECORD_BYTES;
+	static int taskGroupCount(int drawCount) {
+		return (drawCount + VkMeshPipeline.TASK_GROUP_SIZE - 1) / VkMeshPipeline.TASK_GROUP_SIZE;
 	}
 
 	private boolean ensureRegionTable(TerrainRegionRegistry.Entry entry) {
@@ -445,8 +442,8 @@ public final class SodiumTerrain {
 				&& pendingGlobalsRange == globalsRange && pendingBlocks == blocks && pendingLight == light
 				&& pendingColor == color && pendingDepth == depth
 				&& pendingProjection.equals(projection) && pendingModelView.equals(modelView)
-				&& alignedMeshBytes(pendingMeshCount) + bytes <= maxStorage
-				&& pendingRegionBytes + VkMeshPipeline.REGION_BATCH_RECORD_BYTES <= maxStorage;
+				&& pendingMeshBytes + bytes <= maxStorage
+				&& pendingRegionBytes + (long) taskGroupCount(count) * VkMeshPipeline.REGION_GROUP_RECORD_BYTES <= maxStorage;
 		if (pendingEntries != 0 && !compatible) flushMeshBatch();
 
 		if (pendingEntries == 0) {
@@ -462,9 +459,8 @@ public final class SodiumTerrain {
 			pendingColor = color;
 			pendingDepth = depth;
 		}
-		int paddingEntries = alignedMeshEntries(pendingMeshCount) - pendingMeshCount;
-		long paddingBytes = (long) paddingEntries * VkMeshPipeline.DRAW_RECORD_BYTES;
-		long required = pendingMeshBytes + paddingBytes + bytes;
+		int taskGroups = taskGroupCount(count);
+		long required = pendingMeshBytes + bytes;
 		if (required > pendingStagingCapacity) {
 			long capacity = Math.max(required, Math.max(4096, pendingStagingCapacity << 1));
 			long resized = pendingStagingAddress == 0
@@ -474,7 +470,7 @@ public final class SodiumTerrain {
 			pendingStagingAddress = resized;
 			pendingStagingCapacity = capacity;
 		}
-		long requiredRegions = pendingRegionBytes + VkMeshPipeline.REGION_BATCH_RECORD_BYTES;
+		long requiredRegions = pendingRegionBytes + (long) taskGroups * VkMeshPipeline.REGION_GROUP_RECORD_BYTES;
 		if (requiredRegions > pendingRegionStagingCapacity) {
 			long capacity = Math.max(requiredRegions, Math.max(4096, pendingRegionStagingCapacity << 1));
 			long resized = pendingRegionStagingAddress == 0
@@ -484,19 +480,19 @@ public final class SodiumTerrain {
 			pendingRegionStagingAddress = resized;
 			pendingRegionStagingCapacity = capacity;
 		}
-		for (int i = 0; i < bytes / VkMeshPipeline.DRAW_RECORD_BYTES; i++) {
-			MemoryUtil.memPutInt(sourceAddress + (long) i * VkMeshPipeline.DRAW_RECORD_BYTES + 12, pendingEntries);
+		for (int i = 0; i < taskGroups; i++) {
+			long at = pendingRegionStagingAddress + pendingRegionBytes + (long) i * VkMeshPipeline.REGION_GROUP_RECORD_BYTES;
+			MemoryUtil.memPutInt(at, regionId);
+			MemoryUtil.memPutInt(at + 4, currentTime);
+			MemoryUtil.memPutInt(at + 8, pendingMeshCount + i * VkMeshPipeline.TASK_GROUP_SIZE);
+			MemoryUtil.memPutInt(at + 12, Math.min(VkMeshPipeline.TASK_GROUP_SIZE, count - i * VkMeshPipeline.TASK_GROUP_SIZE));
 		}
-		MemoryUtil.memPutInt(pendingRegionStagingAddress + pendingRegionBytes, regionId);
-		MemoryUtil.memPutInt(pendingRegionStagingAddress + pendingRegionBytes + 4, currentTime);
-		if (paddingBytes > 0) {
-			MemoryUtil.memSet(pendingStagingAddress + pendingMeshBytes, 0, paddingBytes);
-		}
-		MemoryUtil.memCopy(sourceAddress, pendingStagingAddress + pendingMeshBytes + paddingBytes, bytes);
+		MemoryUtil.memCopy(sourceAddress, pendingStagingAddress + pendingMeshBytes, bytes);
 		pendingEntries++;
 		pendingMeshBytes = required;
 		pendingRegionBytes = requiredRegions;
-		pendingMeshCount += paddingEntries + count;
+		pendingMeshCount += count;
+		pendingTaskGroupCount += taskGroups;
 	}
 
 	/** The program for a terrain pass; it becomes the one the next draws use. */
@@ -799,7 +795,6 @@ public final class SodiumTerrain {
 					MemoryUtil.memPutInt(record, MemoryUtil.memGetInt(elementCounts + (long) i * 4));
 					MemoryUtil.memPutInt(record + 4, (int) (MemoryUtil.memGetAddress(elementPointers + (long) i * 8) >>> shift));
 					MemoryUtil.memPutInt(record + 8, MemoryUtil.memGetInt(baseVertices + (long) i * 4));
-					MemoryUtil.memPutInt(record + 12, 0);
 					record += VkMeshPipeline.DRAW_RECORD_BYTES;
 				}
 				int colorFormat = color.texture().image.format();
