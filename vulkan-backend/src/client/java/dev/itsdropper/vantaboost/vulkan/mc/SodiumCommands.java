@@ -93,8 +93,10 @@ final class SodiumCommands implements CommandList {
 	private final VkGpuDevice device;
 	private final VkStream stream;
 	private final Map<GlBuffer, Storage> storages = new IdentityHashMap<>();
-	private final Map<GlBufferMapping, ByteBuffer> mappings = new IdentityHashMap<>();
-	private final Map<GlBufferMapping, long[]> mappedRanges = new IdentityHashMap<>();
+	private record Mapping(long ringBuffer, long ringOffset, long mappedAddress, long targetOffset, long length) {
+	}
+
+	private final Map<GlBufferMapping, Mapping> mappings = new IdentityHashMap<>();
 	private final DrawList draws = new DrawList();
 	private GlTessellation tessellating;
 
@@ -258,27 +260,29 @@ final class SodiumCommands implements CommandList {
 
 	@Override
 	public GlBufferMapping mapBuffer(GlBuffer buffer, long offset, long length, EnumBitField<GlBufferMapFlags> flags) {
-		// written once and unmapped (the shared index buffer): plain memory, uploaded at unmap
-		ByteBuffer memory = MemoryUtil.memAlloc((int) length);
+		// Map directly into the persistently mapped upload ring. The old path allocated a temporary native buffer,
+		// then copied it into this ring again at unmap before issuing the same device-local transfer.
+		int capacity = Math.toIntExact(length);
+		if (capacity <= 0) {
+			throw new IllegalArgumentException("Mapped buffer length must be positive");
+		}
+		VkStream.Slice slice = stream.allocate(length);
+		ByteBuffer memory = MemoryUtil.memByteBuffer(slice.address, capacity);
 		GlBufferMapping mapping = new GlBufferMapping(buffer, memory);
-		mappings.put(mapping, memory);
-		mappedRanges.put(mapping, new long[] {offset, length});
+		mappings.put(mapping, new Mapping(slice.buffer, slice.offset, slice.address, offset, length));
 		buffer.setActiveMapping(mapping);
 		return mapping;
 	}
 
 	@Override
 	public void unmap(GlBufferMapping mapping) {
-		ByteBuffer memory = mappings.remove(mapping);
-		long[] range = mappedRanges.remove(mapping);
-		if (memory == null) {
+		Mapping mapped = mappings.remove(mapping);
+		if (mapped == null) {
 			return;
 		}
 		GlBuffer buffer = mapping.getBufferObject();
-		VkStream.Slice slice = stream.allocate(range[1]);
-		MemoryUtil.memCopy(MemoryUtil.memAddress(memory), slice.address, range[1]);
-		copy(slice.buffer, slice.offset, null, storage(buffer), range[0], range[1]);
-		MemoryUtil.memFree(memory);
+		// The caller wrote into the ring allocation itself, so only the GPU-side copy remains.
+		copy(mapped.ringBuffer(), mapped.ringOffset(), null, storage(buffer), mapped.targetOffset(), mapped.length());
 		buffer.setActiveMapping(null);
 		mapping.dispose();
 	}
