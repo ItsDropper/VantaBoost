@@ -273,6 +273,8 @@ final class VkPresenter {
 			return false;
 		}
 		if (stale || core.swapchain() == 0 || width != requestedWidth || height != requestedHeight) {
+			// Swapchain recreation is the exceptional path that must own the swapchain exclusively.
+			idle();
 			stream.submit(0, 0);
 			dropAcquired();
 			stale = false;
@@ -293,13 +295,20 @@ final class VkPresenter {
 		VkGpuTextureView view = shown;
 		shown = null;
 		int image = NONE;
-		if (view != null && !view.isClosed()) {
+		boolean renderSubmitted = false;
+		if (view != null && !view.isClosed() && ensureSwapchain(view.getWidth(0), view.getHeight(0))) {
+			// Submit scene rendering before waiting for the presenter to finish its previous
+			// present/acquire cycle. The screen blit remains a separate submission that waits
+			// on the acquired image; queue order keeps it behind this frame's rendering.
+			stream.timeFrame(timers, false);
+			stream.submit(0, 0);
+			renderSubmitted = true;
 			idle();
-			if (ensureSwapchain(view.getWidth(0), view.getHeight(0))) {
-				image = takeImage();
-			}
+			image = takeImage();
 		}
-		stream.timeFrame(timers, false);
+		if (!renderSubmitted) {
+			stream.timeFrame(timers, false);
+		}
 		if (image == NONE) {
 			stream.submit(0, 0);
 		} else {
