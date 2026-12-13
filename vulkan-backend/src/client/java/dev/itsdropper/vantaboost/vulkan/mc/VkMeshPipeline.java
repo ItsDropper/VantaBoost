@@ -149,14 +149,15 @@ public final class VkMeshPipeline implements AutoCloseable {
 			throw new IllegalArgumentException("Mesh workgroup counts must be positive");
 		}
 		try (MemoryStack stack = stackPush()) {
-			VkDescriptorBufferInfo.Buffer buffers = VkDescriptorBufferInfo.calloc(2, stack);
-			buffers.get(0).buffer(vertexBuffer).offset(vertexOffset).range(vertexRange);
-			buffers.get(1).buffer(indexBuffer).offset(indexOffset).range(indexRange);
+			VkDescriptorBufferInfo.Buffer vertexInfo = VkDescriptorBufferInfo.calloc(1, stack);
+			vertexInfo.get(0).buffer(vertexBuffer).offset(vertexOffset).range(vertexRange);
+			VkDescriptorBufferInfo.Buffer indexInfo = VkDescriptorBufferInfo.calloc(1, stack);
+			indexInfo.get(0).buffer(indexBuffer).offset(indexOffset).range(indexRange);
 			VkWriteDescriptorSet.Buffer writes = VkWriteDescriptorSet.calloc(2, stack);
-			for (int i = 0; i < 2; i++) {
-				writes.get(i).sType$Default().dstBinding(i).descriptorType(VK_DESCRIPTOR_TYPE_STORAGE_BUFFER)
-						.descriptorCount(1).pBufferInfo(buffers.get(i));
-			}
+			writes.get(0).sType$Default().dstBinding(0).descriptorType(VK_DESCRIPTOR_TYPE_STORAGE_BUFFER)
+					.descriptorCount(1).pBufferInfo(vertexInfo);
+			writes.get(1).sType$Default().dstBinding(1).descriptorType(VK_DESCRIPTOR_TYPE_STORAGE_BUFFER)
+					.descriptorCount(1).pBufferInfo(indexInfo);
 			vkCmdPushDescriptorSetKHR(commandBuffer, VK_PIPELINE_BIND_POINT_GRAPHICS, layout, 0, writes);
 		}
 		vkCmdBindPipeline(commandBuffer, VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline);
