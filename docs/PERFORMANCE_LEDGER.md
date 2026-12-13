@@ -625,3 +625,19 @@ A genuine in-tree Vulkan backend is not a small mixin optimization. It requires 
 - Rollback condition: Revert if native memory lifetime errors, teardown leaks, visual differences, validation-layer errors, or frame-time regressions appear.
 - Decision: Keep experimental pending CI, runtime, and controlled benchmark evidence.
 
+
+
+### [VB-VK4] Split per-draw commands from per-region GPU metadata
+
+- Status: Implemented — CI and Vulkan runtime validation pending
+- Target Minecraft version: 1.21.11
+- Subsystem: Sodium Vulkan task/mesh terrain path
+- Relevant source paths: `vulkan-backend/src/client/java/dev/itsdropper/vantaboost/vulkan/mc/SodiumTerrain.java` and `VkMeshPipeline.java`
+- Implementation commits: [87e3fa4](https://github.com/ItsDropper/VantaBoost/commit/87e3fa40db322bb48eeb63b787a4f0c782d75650), [efca770](https://github.com/ItsDropper/VantaBoost/commit/efca7700773e38f3b0defc7a60f85e54ad914dd6), [9ced2f1](https://github.com/ItsDropper/VantaBoost/commit/9ced2f17d91496f7cb8ae9198fd71c1482d455da), [bcff083](https://github.com/ItsDropper/VantaBoost/commit/bcff083d704c01cddf77b09952d240146932f279), and [000eb98](https://github.com/ItsDropper/VantaBoost/commit/000eb98ea8058044a49f0cf140c81aa70328fb9e).
+- Root cause: The previous 64-byte draw record repeated three 64-bit buffer device addresses, region position, and animation time for every section draw in the same Sodium tessellation. Those fields are identical for all records emitted from one region in a batch.
+- Mechanism: Split the GPU ABI into a 16-byte per-section draw record (index count, first index, vertex offset, region-table index) and a 40-byte per-region record (three device addresses, three scalar position components, and current time). The task and mesh shaders read the region record through binding 7. The existing draw records remain at binding 6. Batch staging appends one region record per queued region and patches each section record with its region-table index.
+- Expected effect: Reduce draw-table bytes from 64 bytes per section to 16 bytes per section plus 40 bytes per region. For a region containing 10 section draws, this changes the table payload from 640 bytes to 200 bytes (68.75% less). This is a deterministic data-volume reduction, not a measured FPS claim. It also reduces repeated device-address loads from the draw table.
+- Correctness constraints: Preserve std430 offsets exactly (draw stride 16, region stride 40); keep region indices local to each flushed batch; keep the two storage-buffer ranges within `maxStorageBufferRange`; ensure both staging allocations remain valid through the aggregate copy; preserve per-region culling bounds and animation time; bind both storage buffers for task and mesh stages.
+- Validation plan: Gradle build/tests and task shader compilation in CI; verify generated mesh shader compilation on the live path; Vulkan validation-layer run; compare rendered frames for normal terrain, animated blocks, camera movement, and region rebuilds; then benchmark draw-table bytes, CPU render-thread time, GPU time, and p50/p95/p99 frame times.
+- Benchmark results: None yet. Do not treat this change as accepted for performance until runtime correctness and controlled hardware measurements pass.
+- Rollback condition: Revert if shader compilation fails, region index/stride validation reports errors, visuals differ, or measured frame times regress.
