@@ -1,0 +1,25 @@
+{
+  "required": true,
+  "minVersion": "0.8",
+  "package": "dev.itsdropper.vantaboost.vulkan.mixin",
+  "plugin": "dev.itsdropper.vantaboost.vulkan.mixin.VkMixinPlugin",
+  "compatibilityLevel": "JAVA_21",
+  "client": [
+    "GlStateSettersMixin",
+    "RedirectClientMixin",
+    "RedirectRenderSystemMixin",
+    "RedirectTrenderScissorsMixin",
+    "RedirectTrenderScreenMixin",
+    "RedirectWindowMixin",
+    "VertexFormatAlignMixin",
+    "sodium.GlContextInfoMixin",
+    "sodium.MappedStagingBufferMixin",
+    "sodium.ShaderChunkRendererMixin",
+    "sodium.RedirectRenderDeviceMixin",
+    "sodium.RedirectGlBufferMixin",
+    "sodium.RedirectSodiumConfigMixin"
+  ],
+  "injectors": {
+    "defaultRequire": 1
+  }
+}

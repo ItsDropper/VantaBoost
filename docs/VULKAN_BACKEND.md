@@ -68,7 +68,20 @@ OpenGL remains the fallback. No backend switch may happen after the window/conte
 
 ## Current state
 
-- VantaBoost has **no Vulkan backend yet**.
-- The repository has not yet been changed to depend on or copy Velo's renderer.
-- The external source audit identifies a concrete 1.21.11 implementation and reduces the uncertainty around the required subsystem boundaries.
-- No build, launch, rendering, compatibility, or FPS result for a VantaBoost Vulkan port is claimed.
+- The PR adds an isolated Yarn-mapped Vulkan backend subproject for Minecraft 1.21.11, with a VantaBoost-owned opt-in bootstrap and nested Fabric-mod packaging.
+- The backend source includes the Vulkan device/resource/command/pipeline/presentation implementation and a Sodium 0.8.12 terrain adapter. The adapter is present in source, but it has not yet been validated against a live Sodium runtime.
+- The default OpenGL path remains available; Vulkan is opt-in via `-Dvantaboost.vulkan=true`.
+- Build, nested-jar loading, Vulkan launch, rendering correctness, lifecycle behavior, and performance remain unverified. No FPS improvement is claimed.
+- The main branch's separate Vulkan preflight remains intact. It must not be confused with successful initialization or rendering by the nested backend.
+
+## Validation gates
+
+1. Build both Loom projects and verify the backend is nested in the final VantaBoost JAR.
+2. Run the existing OpenGL path with the backend present and Vulkan disabled.
+3. Launch vanilla rendering with Vulkan enabled on a supported device.
+4. Verify resize, fullscreen changes, resource reload, world transitions, frame pacing and shutdown.
+5. Verify the Sodium 0.8.12 adapter against the exact runtime artifact, including chunk uploads, terrain draws and resource lifetime.
+6. Audit unsupported OpenGL call paths before claiming compatibility with other rendering mods.
+7. Compare identical scenes and settings using CPU frame time, GPU time, p50/p95/p99, 1% lows, utilization and frame pacing.
+
+Compilation alone does not establish correct rendering, and correct rendering alone does not establish an FPS gain.
