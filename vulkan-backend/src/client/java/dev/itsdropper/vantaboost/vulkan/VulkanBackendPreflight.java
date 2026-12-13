@@ -25,6 +25,10 @@ import java.nio.ByteBuffer;
 import java.nio.IntBuffer;
 import java.util.HashSet;
 import java.util.Set;
+import java.nio.file.Files;
+import java.nio.file.StandardCopyOption;
+import java.net.URI;
+import net.fabricmc.loader.api.FabricLoader;
 
 /**
  * Opt-in Vulkan preflight for the eventual 1.21.11 backend.
@@ -43,6 +47,33 @@ public final class VulkanBackendPreflight {
             int minor = (apiVersion >>> 12) & 0x3ff;
             int patch = apiVersion & 0xfff;
             return major + "." + minor + "." + patch;
+        }
+    }
+
+    /** Copies the loaded backend jar into the instance-local .vantaboost folder for inspection/reuse. */
+    public static void installIntoInstanceFolder() {
+        try {
+            URI location = VulkanBackendPreflight.class.getProtectionDomain().getCodeSource().getLocation().toURI();
+            Path source = Path.of(location);
+            if (!Files.isRegularFile(source) || !source.getFileName().toString().endsWith(".jar")) {
+                return; // In a development run the backend is loaded from compiled classes.
+            }
+            Path directory = FabricLoader.getInstance().getGameDir().resolve(".vantaboost");
+            Files.createDirectories(directory);
+            Path target = directory.resolve("vantaboost-vulkan.jar");
+            if (Files.isRegularFile(target) && Files.size(target) == Files.size(source)
+                    && Files.mismatch(target, source) == -1) {
+                return;
+            }
+            Path temporary = directory.resolve("vantaboost-vulkan.jar.tmp");
+            Files.copy(source, temporary, StandardCopyOption.REPLACE_EXISTING);
+            try {
+                Files.move(temporary, target, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
+            } catch (java.nio.file.AtomicMoveNotSupportedException ignored) {
+                Files.move(temporary, target, StandardCopyOption.REPLACE_EXISTING);
+            }
+        } catch (Exception error) {
+            throw new IllegalStateException("Could not install Vulkan backend into the instance .vantaboost folder", error);
         }
     }
 
