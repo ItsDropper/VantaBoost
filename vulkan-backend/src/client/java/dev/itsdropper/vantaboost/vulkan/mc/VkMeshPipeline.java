@@ -67,7 +67,11 @@ final class VkMeshPipeline implements AutoCloseable {
 			layout(buffer_reference, std430, buffer_reference_align = 4) readonly buffer VertexData { uint vertexWords[]; };
 			layout(buffer_reference, std430, buffer_reference_align = 4) readonly buffer IndexData { uint indexWords[]; };
 			layout(push_constant) uniform VeloPush { vec4 cullPlanes[6]; };
-			taskPayloadSharedEXT uint veloDrawIndices[32];
+			struct VeloTaskPayload {
+				uint drawIndices[32];
+				uint visibleCount;
+			};
+			taskPayloadSharedEXT VeloTaskPayload veloPayload;
 			shared uint veloMaxMeshGroups;
 			shared uint veloVisibleCount;
 			void main() {
@@ -105,10 +109,12 @@ final class VkMeshPipeline implements AutoCloseable {
 
 				if (visible) {
 					uint compactSlot = atomicAdd(veloVisibleCount, 1u);
-					veloDrawIndices[compactSlot] = drawIndex;
+					veloPayload.drawIndices[compactSlot] = drawIndex;
 					uint meshGroups = (command.indexCount + 251u) / 252u;
 					atomicMax(veloMaxMeshGroups, meshGroups);
 				}
+				barrier();
+				if (lane == 0u) veloPayload.visibleCount = veloVisibleCount;
 				barrier();
 
 				// Compact visible sections before mesh dispatch. Fully/mostly occluded regions
@@ -176,16 +182,20 @@ final class VkMeshPipeline implements AutoCloseable {
 			layout(buffer_reference, std430, buffer_reference_align = 4) readonly buffer VertexData { uint vertexWords[]; };
 			layout(buffer_reference, std430, buffer_reference_align = 4) readonly buffer IndexData { uint indexWords[]; };
 			%CHUNK_DECL%
-			taskPayloadSharedEXT uint veloDrawIndices[32];
+			struct VeloTaskPayload {
+				uint drawIndices[32];
+				uint visibleCount;
+			};
+			taskPayloadSharedEXT VeloTaskPayload veloPayload;
 			#define u_RegionOffset draw.regionOffset
 			#define u_CurrentTime draw.currentTime
 			%CHUNK_MACROS%
 			""";
 		String main = """
 			void main() {
-				uint drawSlot = gl_WorkGroupID.x & 31u;
-				uint segment = gl_WorkGroupID.x >> 5u;
-				uint drawIndex = veloDrawIndices[drawSlot];
+				uint drawSlot = gl_WorkGroupID.x % veloPayload.visibleCount;
+				uint segment = gl_WorkGroupID.x / veloPayload.visibleCount;
+				uint drawIndex = veloPayload.drawIndices[drawSlot];
 				if (drawIndex == 0xffffffffu) {
 					SetMeshOutputsEXT(0u, 0u);
 					return;
