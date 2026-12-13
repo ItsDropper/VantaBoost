@@ -466,9 +466,6 @@ public final class SodiumTerrain {
 			pendingStagingAddress = resized;
 			pendingStagingCapacity = capacity;
 		}
-		for (int i = 0; i < bytes / VkMeshPipeline.DRAW_RECORD_BYTES; i++) {
-			MemoryUtil.memPutInt(sourceAddress + (long) i * VkMeshPipeline.DRAW_RECORD_BYTES + 12, pendingEntries);
-		}
 		if (paddingBytes > 0) {
 			MemoryUtil.memSet(pendingStagingAddress + pendingMeshBytes, 0, paddingBytes);
 		}
