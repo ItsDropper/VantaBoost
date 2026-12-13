@@ -626,9 +626,9 @@ public final class SodiumTerrain {
 		regions.upsert(tessellation,
 				MemoryUtil.memGetFloat(terrain.push), MemoryUtil.memGetFloat(terrain.push + 4),
 				MemoryUtil.memGetFloat(terrain.push + 8), count,
-				vertices, vertexOffset, vertexStorage.size,
-				indices, indexOffset, indexStorage.size,
-				chunkBuffer, chunkOffset, chunkSize);
+				vertices, vertexOffset, vertexStorage.size, commandList.deviceAddress(vertexStorage),
+				indices, indexOffset, indexStorage.size, commandList.deviceAddress(indexStorage),
+				chunkBuffer, chunkOffset, chunkSize, commandList.deviceAddress(chunkStorage));
 
 		// glMultiDrawElementsBaseVertex's arrays as indirect commands
 		int shift = Integer.numberOfTrailingZeros(indexType.getStride());
