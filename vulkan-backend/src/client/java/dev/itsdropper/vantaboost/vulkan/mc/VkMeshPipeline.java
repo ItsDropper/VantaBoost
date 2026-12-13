@@ -47,39 +47,48 @@ final class VkMeshPipeline implements AutoCloseable {
 		return """
 			#version 460
 			#extension GL_EXT_mesh_shader : require
-			layout(local_size_x = 1) in;
+			layout(local_size_x = 32) in;
 			struct DrawCommand { uint indexCount; uint instanceCount; uint firstIndex; int vertexOffset; uint firstInstance; };
 			layout(set = 0, binding = 4, std430) readonly buffer VertexData { uint vertexWords[]; };
 			layout(set = 0, binding = 5, std430) readonly buffer IndexData { uint indexWords[]; };
 			layout(set = 0, binding = 6, std430) readonly buffer DrawData { DrawCommand drawCommands[]; };
-		layout(push_constant) uniform VeloPush {
+			layout(push_constant) uniform VeloPush {
 				vec4 cullPlanes[6];
 				vec3 u_RegionOffset;
 				int u_CurrentTime;
 			};
-			taskPayloadSharedEXT uint veloDrawIndex;
+			taskPayloadSharedEXT uint veloDrawIndices[32];
+			shared uint veloMaxMeshGroups;
 			void main() {
-				uint drawIndex = gl_WorkGroupID.x;
-				DrawCommand command = drawCommands[drawIndex];
-				if (command.indexCount < 3u) {
-					EmitMeshTasksEXT(0u, 1u, 1u);
-					return;
+				uint lane = gl_LocalInvocationIndex;
+				uint drawIndex = gl_WorkGroupID.x * 32u + lane;
+				if (lane == 0u) veloMaxMeshGroups = 0u;
+				bool visible = drawIndex < uint(drawCommands.length());
+				DrawCommand command;
+				if (visible) {
+					command = drawCommands[drawIndex];
+					visible = command.indexCount >= 3u;
 				}
-				uint firstVertex = uint(int(indexWords[command.firstIndex]) + command.vertexOffset);
-				uint sectionData = vertexWords[firstVertex * 5u + 4u];
-				uint section = (sectionData >> 24u) & 255u;
-				uvec3 relativeSection = (uvec3(section) >> uvec3(5u, 0u, 2u)) & uvec3(7u, 3u, 7u);
-				vec3 lower = u_RegionOffset + vec3(relativeSection) * 16.0 - vec3(2.0);
-				vec3 upper = lower + vec3(20.0);
-				for (int i = 0; i < 6; i++) {
-					vec3 positive = mix(lower, upper, greaterThanEqual(cullPlanes[i].xyz, vec3(0.0)));
-					if (dot(cullPlanes[i].xyz, positive) + cullPlanes[i].w < 0.0) {
-						EmitMeshTasksEXT(0u, 1u, 1u);
-						return;
+				if (visible) {
+					uint firstVertex = uint(int(indexWords[command.firstIndex]) + command.vertexOffset);
+					uint sectionData = vertexWords[firstVertex * 5u + 4u];
+					uint section = (sectionData >> 24u) & 255u;
+					uvec3 relativeSection = (uvec3(section) >> uvec3(5u, 0u, 2u)) & uvec3(7u, 3u, 7u);
+					vec3 lower = u_RegionOffset + vec3(relativeSection) * 16.0 - vec3(2.0);
+					vec3 upper = lower + vec3(20.0);
+					for (int i = 0; i < 6; i++) {
+						vec3 positive = mix(lower, upper, greaterThanEqual(cullPlanes[i].xyz, vec3(0.0)));
+						if (dot(cullPlanes[i].xyz, positive) + cullPlanes[i].w < 0.0) {
+							visible = false;
+							break;
+						}
 					}
 				}
-				veloDrawIndex = drawIndex;
-				EmitMeshTasksEXT((command.indexCount + 251u) / 252u, 1u, 1u);
+				uint meshGroups = visible ? (command.indexCount + 251u) / 252u : 0u;
+				veloDrawIndices[lane] = visible ? drawIndex : 0xffffffffu;
+				if (meshGroups > 0u) atomicMax(veloMaxMeshGroups, meshGroups);
+				barrier();
+				if (lane == 0u) EmitMeshTasksEXT(32u * veloMaxMeshGroups, 1u, 1u);
 			}
 			""";
 	}
@@ -129,12 +138,19 @@ final class VkMeshPipeline implements AutoCloseable {
 			layout(set = 0, binding = 4, std430) readonly buffer VertexData { uint vertexWords[]; };
 			layout(set = 0, binding = 5, std430) readonly buffer IndexData { uint indexWords[]; };
 			layout(set = 0, binding = 6, std430) readonly buffer DrawData { DrawCommand drawCommands[]; };
-			taskPayloadSharedEXT uint veloDrawIndex;
+			taskPayloadSharedEXT uint veloDrawIndices[32];
 			""";
 		String main = """
 			void main() {
-				DrawCommand command = drawCommands[veloDrawIndex];
-				uint firstIndex = gl_WorkGroupID.x * 252u;
+				uint drawSlot = gl_WorkGroupID.x & 31u;
+				uint segment = gl_WorkGroupID.x >> 5u;
+				uint drawIndex = veloDrawIndices[drawSlot];
+				if (drawIndex == 0xffffffffu) {
+					SetMeshOutputsEXT(0u, 0u);
+					return;
+				}
+				DrawCommand command = drawCommands[drawIndex];
+				uint firstIndex = segment * 252u;
 				if (firstIndex >= command.indexCount) {
 					SetMeshOutputsEXT(0u, 0u);
 					return;
@@ -346,7 +362,7 @@ final class VkMeshPipeline implements AutoCloseable {
 			vkCmdPushConstants(commands, layout, VK_SHADER_STAGE_TASK_BIT_EXT | VK_SHADER_STAGE_MESH_BIT_EXT, 0, push);
 		}
 		vkCmdBindPipeline(commands, VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline);
-		vkCmdDrawMeshTasksEXT(commands, drawCount, 1, 1);
+		vkCmdDrawMeshTasksEXT(commands, (drawCount + 31) / 32, 1, 1);
 	}
 
 	private static void plane(ByteBuffer target, int index, float x, float y, float z, float w) {
