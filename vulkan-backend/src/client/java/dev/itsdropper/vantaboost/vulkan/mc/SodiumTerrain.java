@@ -623,14 +623,17 @@ public final class SodiumTerrain {
 		long chunkBuffer = chunkStorage == null ? 0 : commandList.handle(chunkStorage);
 		long chunkOffset = chunkStorage == null ? 0 : SodiumCommands.offset(chunkStorage);
 		long chunkSize = chunkStorage == null ? 0 : chunkStorage.size;
+		long vertexAddress = commandList.deviceAddress(vertexStorage);
+		long indexAddress = commandList.deviceAddress(indexStorage);
+		long chunkAddress = commandList.deviceAddress(chunkStorage);
 		regions.upsert(tessellation,
 				MemoryUtil.memGetFloat(terrain.push), MemoryUtil.memGetFloat(terrain.push + 4),
 				MemoryUtil.memGetFloat(terrain.push + 8), count,
-				vertices, vertexOffset, vertexStorage.size, commandList.deviceAddress(vertexStorage),
-				indices, indexOffset, indexStorage.size, commandList.deviceAddress(indexStorage),
-				chunkBuffer, chunkOffset, chunkSize, commandList.deviceAddress(chunkStorage));
+				vertices, vertexOffset, vertexStorage.size, vertexAddress,
+				indices, indexOffset, indexStorage.size, indexAddress,
+				chunkBuffer, chunkOffset, chunkSize, chunkAddress);
 
-		// glMultiDrawElementsBaseVertex's arrays as indirect commands
+		// Keep the conventional indexed command list for the fallback renderer.
 		int shift = Integer.numberOfTrailingZeros(indexType.getStride());
 		VkStream.Slice indirect = stream.allocateForGpu((long) count * 20);
 		long out = indirect.address;
@@ -638,7 +641,6 @@ public final class SodiumTerrain {
 		long elementPointers = batch.pElementPointer;
 		long baseVertices = batch.pBaseVertex;
 		for (int i = 0; i < count; i++) {
-			// indexCount + instanceCount 1, firstIndex + vertexOffset, firstInstance 0
 			MemoryUtil.memPutLong(out, MemoryUtil.memGetInt(elementCounts + (long) i * 4) & 0xFFFFFFFFL | 1L << 32);
 			MemoryUtil.memPutLong(out + 8, MemoryUtil.memGetAddress(elementPointers + (long) i * 8) >>> shift & 0xFFFFFFFFL
 					| (long) MemoryUtil.memGetInt(baseVertices + (long) i * 4) << 32);
@@ -646,19 +648,33 @@ public final class SodiumTerrain {
 			out += 20;
 		}
 		if (!shadowPass && packOverride == null && terrain.drawPack == null && extra == null
-				&& VantaBoostSettings.gpuMeshPath() && device.core.meshShader && device.core.taskShader && terrain.vertexStride == 20
-				&& terrain.projectionSet && terrain.modelViewSet && terrain.meshTaskSource != null
-				&& tessellation.chunkStorage != null) {
+				&& VantaBoostSettings.gpuMeshPath() && device.core.meshShader && device.core.taskShader
+				&& device.core.bufferDeviceAddress && vertexAddress != 0 && indexAddress != 0 && chunkAddress != 0
+				&& terrain.vertexStride == 20 && terrain.projectionSet && terrain.modelViewSet
+				&& terrain.meshTaskSource != null && chunkStorage != null && chunkStorage.size > 0) {
+			long drawRange = (long) count * VkMeshPipeline.DRAW_RECORD_BYTES;
 			long maxStorage = device.core.limits.maxStorageBufferRange() & 0xFFFFFFFFL;
-			long chunkBuffer = commandList.handle(tessellation.chunkStorage);
-			long chunkOffset = SodiumCommands.offset(tessellation.chunkStorage);
-			long chunkRange = Math.min(device.maxUniformRange, tessellation.chunkStorage.size);
-			long vertexRange = vertexStorage.size;
-			long indexRange = indexStorage.size;
-			long drawRange = (long) count * 20;
-			if (chunkRange > 0 && vertexRange > 0 && indexRange > 0 && drawRange <= maxStorage
-					&& vertexRange <= maxStorage && indexRange <= maxStorage
-					&& drawRange <= maxStorage && terrain.data.capacity() <= device.maxUniformRange) {
+			if (drawRange <= maxStorage && terrain.data.capacity() <= device.maxUniformRange) {
+				VkStream.Slice drawTable = stream.allocateForGpu(drawRange);
+				long record = drawTable.address;
+				float regionX = MemoryUtil.memGetFloat(terrain.push);
+				float regionY = MemoryUtil.memGetFloat(terrain.push + 4);
+				float regionZ = MemoryUtil.memGetFloat(terrain.push + 8);
+				int currentTime = MemoryUtil.memGetInt(terrain.push + 12);
+				for (int i = 0; i < count; i++) {
+					MemoryUtil.memPutInt(record, MemoryUtil.memGetInt(elementCounts + (long) i * 4));
+					MemoryUtil.memPutInt(record + 4, (int) (MemoryUtil.memGetAddress(elementPointers + (long) i * 8) >>> shift));
+					MemoryUtil.memPutInt(record + 8, MemoryUtil.memGetInt(baseVertices + (long) i * 4));
+					MemoryUtil.memPutInt(record + 12, 0);
+					MemoryUtil.memPutLong(record + 16, vertexAddress);
+					MemoryUtil.memPutLong(record + 24, indexAddress);
+					MemoryUtil.memPutLong(record + 32, chunkAddress);
+					MemoryUtil.memPutFloat(record + 48, regionX);
+					MemoryUtil.memPutFloat(record + 52, regionY);
+					MemoryUtil.memPutFloat(record + 56, regionZ);
+					MemoryUtil.memPutInt(record + 60, currentTime);
+					record += VkMeshPipeline.DRAW_RECORD_BYTES;
+				}
 				int colorFormat = color.texture().image.format();
 				int depthFormat = depth == null ? 0 : depth.texture().image.format();
 				if (terrain.meshPipeline == null && !terrain.meshFailed) {
@@ -682,14 +698,9 @@ public final class SodiumTerrain {
 				if (terrain.meshPipeline != null) {
 					terrain.meshPipeline.draw(commands,
 							globalsBuffer, globalsOffset, terrain.data.capacity(),
-							chunkBuffer, chunkOffset, chunkRange,
 							terrain.blocks, terrain.light,
-							vertices, vertexOffset, vertexRange,
-							indices, indexOffset, indexRange,
-							indirect.buffer, indirect.offset, drawRange,
-							terrain.projectionMatrix, terrain.modelViewMatrix,
-							MemoryUtil.memGetFloat(terrain.push), MemoryUtil.memGetFloat(terrain.push + 4),
-							MemoryUtil.memGetFloat(terrain.push + 8), MemoryUtil.memGetInt(terrain.push + 12), count);
+							drawTable.buffer, drawTable.offset, drawRange,
+							terrain.projectionMatrix, terrain.modelViewMatrix, count);
 					boundPipeline = 0;
 					return;
 				}
