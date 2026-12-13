@@ -26,6 +26,7 @@ import java.nio.IntBuffer;
 import java.util.HashSet;
 import java.util.Set;
 import java.nio.file.Files;
+import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 import java.net.URI;
 import net.fabricmc.loader.api.FabricLoader;
