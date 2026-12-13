@@ -121,6 +121,7 @@ final class VkPresenter {
 			}
 			int result = VK_SUCCESS;
 			int acquired = NONE;
+			long asyncAcquireElapsed = 0;
 			try {
 				stream.queueSubmit(submission);
 				synchronized (this) {
@@ -132,10 +133,7 @@ final class VkPresenter {
 					long acquireStart = STATS ? System.nanoTime() : 0;
 					acquired = acquire(acquireSemaphores[use]);
 					if (STATS) {
-						long elapsed = System.nanoTime() - acquireStart;
-						statAsyncAcquireNanos += elapsed;
-						statAsyncAcquireMaxNanos = Math.max(statAsyncAcquireMaxNanos, elapsed);
-						statAsyncAcquires++;
+						asyncAcquireElapsed = System.nanoTime() - acquireStart;
 					}
 				}
 			} catch (RuntimeException e) {
@@ -145,6 +143,11 @@ final class VkPresenter {
 				toSubmit = null;
 				presentResult = result;
 				nextImage = acquired;
+				if (STATS && asyncAcquireElapsed > 0) {
+					statAsyncAcquireNanos += asyncAcquireElapsed;
+					statAsyncAcquireMaxNanos = Math.max(statAsyncAcquireMaxNanos, asyncAcquireElapsed);
+					statAsyncAcquires++;
+				}
 				busy = false;
 				notifyAll();
 			}
