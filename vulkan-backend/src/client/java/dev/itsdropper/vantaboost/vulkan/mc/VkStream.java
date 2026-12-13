@@ -142,8 +142,56 @@ final class VkStream {
 
 	private final java.util.ArrayDeque<VkGpuQueryImpl> frameTimes = new java.util.ArrayDeque<>();
 	private VkGpuQueryImpl frameTime;
+
+	private static final int PROFILE_GRAPHICS = 0;
+	private static final int PROFILE_COMPUTE = 1;
+	private record ProfileSample(VkGpuQueryImpl query, int category) {
+	}
+	private final ArrayDeque<ProfileSample> profileSamples = new ArrayDeque<>();
+	private final long[] profileNanos = new long[2];
+	private final int[] profileSamplesCount = new int[2];
+	private VkTimerPool profileTimers;
+	private VkGpuQueryImpl renderProfile;
 	private long gpuNanos;
 	private int gpuFrames;
+
+	/** The presenter installs its shared timestamp pool before rendering starts. */
+	void profileTimers(VkTimerPool timers) {
+		profileTimers = timers;
+	}
+
+	VkGpuQueryImpl beginGpuProfile(int category) {
+		if (!STATS || profileTimers == null) {
+			return null;
+		}
+		return profileTimers.begin(VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT);
+	}
+
+	void endGpuProfile(VkGpuQueryImpl query, int category) {
+		if (query == null) {
+			return;
+		}
+		profileTimers.end(query, VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT);
+		if (query.slot >= 0) {
+			profileSamples.addLast(new ProfileSample(query, category));
+		} else {
+			query.close();
+		}
+	}
+
+	private void collectGpuProfiles() {
+		while (!profileSamples.isEmpty()) {
+			ProfileSample sample = profileSamples.peekFirst();
+			java.util.OptionalLong value = sample.query().getValue();
+			if (value.isEmpty()) {
+				break;
+			}
+			profileSamples.removeFirst();
+			profileNanos[sample.category()] += value.getAsLong();
+			profileSamplesCount[sample.category()]++;
+			sample.query().close();
+		}
+	}
 
 	/** GPU time per frame for the stats line: from here to the next call. */
 	void timeFrame(VkTimerPool timers, boolean start) {
@@ -166,16 +214,26 @@ final class VkStream {
 	}
 
 	void frameStats() {
-		if (STATS && ++statFrames == 2000) {
+		if (!STATS) {
+			return;
+		}
+		collectGpuProfiles();
+		if (++statFrames == 2000) {
 			org.slf4j.LoggerFactory.getLogger("vantaboost-vulkan").info(
 					"per frame: {} passes, {} barriers, {} submits, {} draws, {} KB scratch",
 					statInstances / 2000f, statBarriers / 2000f, statSubmits / 2000f, statDraws / 2000f, statUploadBytes / 2000 / 1024);
 			org.slf4j.LoggerFactory.getLogger("vantaboost-vulkan").info("GPU time per frame: {} ms",
 					gpuNanos / 1e6 / Math.max(1, gpuFrames));
+			org.slf4j.LoggerFactory.getLogger("vantaboost-vulkan").info(
+						"GPU pass time per frame: graphics {} ms ({} samples), compute {} ms ({} samples)",
+						profileNanos[PROFILE_GRAPHICS] / 1e6 / 2000.0, profileSamplesCount[PROFILE_GRAPHICS],
+						profileNanos[PROFILE_COMPUTE] / 1e6 / 2000.0, profileSamplesCount[PROFILE_COMPUTE]);
 			org.slf4j.LoggerFactory.getLogger("vantaboost-vulkan").info("live: {}, {} deferred, {} + {} ring blocks, {}",
 					core.memoryStats(), deferred.size(), bulk.retired.size(), gpu.retired.size(), liveStats.get());
 			gpuNanos = 0;
 			gpuFrames = 0;
+			java.util.Arrays.fill(profileNanos, 0);
+			java.util.Arrays.fill(profileSamplesCount, 0);
 			statInstances = statBarriers = statSubmits = statDraws = statFrames = 0;
 			statUploadBytes = 0;
 		}
@@ -286,6 +344,7 @@ final class VkStream {
 				attachment.clearValue().depthStencil().depth(depthValue);
 				info.pDepthAttachment(attachment);
 			}
+			renderProfile = beginGpuProfile(PROFILE_GRAPHICS);
 			vkCmdBeginRendering(commands, info);
 			statInstances++;
 		}
@@ -340,6 +399,8 @@ final class VkStream {
 	void endRendering() {
 		if (rendering) {
 			vkCmdEndRendering(current.buffer);
+			endGpuProfile(renderProfile, PROFILE_GRAPHICS);
+			renderProfile = null;
 			rendering = false;
 			renderColor = null;
 			renderDepth = null;
