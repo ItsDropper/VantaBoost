@@ -7,6 +7,8 @@ import java.util.TreeMap;
 
 import dev.itsdropper.vantaboost.vulkan.core.VkCore;
 
+import static org.lwjgl.vulkan.VK12.VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT;
+
 /**
  * Reusable device-local buffer storage. Allocations share backing VkBuffers; freeing is the caller's
  * responsibility to defer until the last submission that references an allocation has completed.
@@ -29,6 +31,12 @@ final class VkBufferArena implements AutoCloseable {
         }
 
         long buffer() { return page.buffer.handle(); }
+
+        /** Device address of this allocation's first byte, or zero on devices without the optional feature. */
+        long deviceAddress(VkCore core) {
+            long base = core.bufferDeviceAddress(page.buffer.handle());
+            return base == 0 ? 0 : base + offset;
+        }
     }
 
     private static final class Page {
@@ -82,7 +90,7 @@ final class VkBufferArena implements AutoCloseable {
 
     VkBufferArena(VkCore core, int usage) {
         this.core = core;
-        this.usage = usage;
+        this.usage = usage | (core.bufferDeviceAddress ? VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT : 0);
     }
 
     Allocation allocate(long requested) {
