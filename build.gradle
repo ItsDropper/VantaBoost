@@ -41,9 +41,27 @@ loom {
             sourceSet sourceSets.main
             sourceSet sourceSets.client
         }
-        vantaboost_vulkan {
-            sourceSet project(":vulkan-backend").sourceSets.main
-            sourceSet project(":vulkan-backend").sourceSets.client
+    }
+}
+
+
+// Build the backend as its own remapped Fabric mod, then make it available in
+// both the development run directory and the distributable VantaBoost jar.
+def vulkanBackendJar = project(":vulkan-backend").tasks.named("remapJar")
+tasks.named("jar") {
+    dependsOn vulkanBackendJar
+    from(vulkanBackendJar.flatMap { it.archiveFile }) {
+        into "META-INF/jars"
+        rename { "vantaboost-vulkan-0.1.0.jar" }
+    }
+}
+tasks.matching { it.name == "runClient" }.configureEach {
+    dependsOn vulkanBackendJar
+    doFirst {
+        copy {
+            from(vulkanBackendJar.get().archiveFile)
+            into file("run/mods")
+            rename { "vantaboost-vulkan-0.1.0.jar" }
         }
     }
 }
