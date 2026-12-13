@@ -300,6 +300,9 @@ final class SodiumCommands implements CommandList {
 
 	@Override
 	public void deleteTessellation(GlTessellation tessellation) {
+		if (tessellation instanceof SodiumTessellation sodium) {
+			device.terrain().removeRegion(sodium);
+		}
 	}
 
 	@Override
