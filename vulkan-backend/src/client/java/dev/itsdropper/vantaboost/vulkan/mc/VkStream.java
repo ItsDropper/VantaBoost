@@ -29,7 +29,7 @@ final class VkStream {
 		long address;
 	}
 
-	private static final long BLOCK_SIZE = 4L << 20;
+	private static final long BLOCK_SIZE = 4L << 20;\n\tstatic final long RENDER_SOURCE_STAGES = VK_PIPELINE_STAGE_2_ALL_GRAPHICS_BIT | VK_PIPELINE_STAGE_2_TRANSFER_BIT;
 	static final int RING_USAGE = VK_BUFFER_USAGE_VERTEX_BUFFER_BIT | VK_BUFFER_USAGE_INDEX_BUFFER_BIT
 			| VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT | VK_BUFFER_USAGE_UNIFORM_TEXEL_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_SRC_BIT
 			| VK_BUFFER_USAGE_TRANSFER_DST_BIT | VK_BUFFER_USAGE_INDIRECT_BUFFER_BIT | VK_BUFFER_USAGE_STORAGE_BUFFER_BIT;
@@ -253,9 +253,11 @@ final class VkStream {
 		}
 		endRendering();
 		VkCommandBuffer commands = cmd();
-		// Rendering only consumes prior writes through graphics stages. Keeping the destination scope at
-		// ALL_COMMANDS also stalls unrelated transfer, host and compute work at every render-target switch.
-		barrier(VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT, VK_ACCESS_2_MEMORY_WRITE_BIT,
+		// Prior graphics writes and transfer uploads can feed this pass. Compute dispatches already
+		// publish their writes with an explicit COMPUTE_SHADER -> ALL_COMMANDS dependency.
+		// Do not pull unrelated compute work into every render-target transition.
+		barrier(RENDER_SOURCE_STAGES,
+				VK_ACCESS_2_MEMORY_WRITE_BIT,
 				VK_PIPELINE_STAGE_2_ALL_GRAPHICS_BIT | VK_PIPELINE_STAGE_2_DRAW_INDIRECT_BIT,
 				VK_ACCESS_2_MEMORY_READ_BIT | VK_ACCESS_2_MEMORY_WRITE_BIT);
 		unflushedTransfers = false;
