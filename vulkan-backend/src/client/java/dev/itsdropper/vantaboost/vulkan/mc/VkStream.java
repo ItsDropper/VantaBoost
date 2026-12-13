@@ -157,8 +157,8 @@ final class VkStream {
 	private final java.util.ArrayDeque<VkGpuQueryImpl> frameTimes = new java.util.ArrayDeque<>();
 	private VkGpuQueryImpl frameTime;
 
-	private static final int PROFILE_GRAPHICS = 0;
-	private static final int PROFILE_COMPUTE = 1;
+	static final int PROFILE_GRAPHICS = 0;
+	static final int PROFILE_COMPUTE = 1;
 	private record ProfileSample(VkGpuQueryImpl query, int category) {
 	}
 	private final ArrayDeque<ProfileSample> profileSamples = new ArrayDeque<>();
