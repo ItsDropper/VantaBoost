@@ -253,8 +253,11 @@ final class VkStream {
 		}
 		endRendering();
 		VkCommandBuffer commands = cmd();
+		// Rendering only consumes prior writes through graphics stages. Keeping the destination scope at
+		// ALL_COMMANDS also stalls unrelated transfer, host and compute work at every render-target switch.
 		barrier(VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT, VK_ACCESS_2_MEMORY_WRITE_BIT,
-				VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT, VK_ACCESS_2_MEMORY_READ_BIT | VK_ACCESS_2_MEMORY_WRITE_BIT);
+				VK_PIPELINE_STAGE_2_ALL_GRAPHICS_BIT | VK_PIPELINE_STAGE_2_DRAW_INDIRECT_BIT,
+				VK_ACCESS_2_MEMORY_READ_BIT | VK_ACCESS_2_MEMORY_WRITE_BIT);
 		unflushedTransfers = false;
 		try (MemoryStack stack = stackPush()) {
 			VkRenderingInfo info = VkRenderingInfo.calloc(stack).sType$Default().layerCount(1);
