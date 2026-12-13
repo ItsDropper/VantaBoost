@@ -48,6 +48,7 @@ public class ShaderChunkRendererMixin {
 	@Inject(method = "end", at = @At("HEAD"), cancellable = true)
 	private void velo$endVulkan(TerrainRenderPass pass, CallbackInfo ci) {
 		if (VkBoot.device() != null) {
+			VkBoot.device().terrain().flushMeshBatch();
 			activeProgram = null;
 			ci.cancel();
 		}
