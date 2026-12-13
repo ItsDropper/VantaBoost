@@ -64,6 +64,8 @@ public final class VkCore implements AutoCloseable {
 	public final boolean meshShader;
 	/** Task shaders are optional; mesh shaders can also be dispatched directly. */
 	public final boolean taskShader;
+	/** Buffer device addresses enable a single GPU draw table to reference resident Sodium allocations. */
+	public final boolean bufferDeviceAddress;
 	public final VkPhysicalDeviceLimits limits;
 	private final VkPhysicalDeviceProperties properties;
 
@@ -183,6 +185,11 @@ public final class VkCore implements AutoCloseable {
 						.pNext(meshSupported.address());
 				vkGetPhysicalDeviceFeatures2(physicalDevice, features2);
 			}
+			VkPhysicalDeviceVulkan12Features supported12 = VkPhysicalDeviceVulkan12Features.calloc(stack).sType$Default();
+			VkPhysicalDeviceFeatures2 features2 = VkPhysicalDeviceFeatures2.calloc(stack).sType$Default()
+					.pNext(supported12.address());
+			vkGetPhysicalDeviceFeatures2(physicalDevice, features2);
+			bufferDeviceAddress = supported12.bufferDeviceAddress();
 			meshShader = meshSupported != null && meshSupported.meshShader();
 			taskShader = meshShader && meshSupported.taskShader();
 			VkPhysicalDeviceMeshShaderFeaturesEXT meshEnabled = null;
@@ -196,7 +203,7 @@ public final class VkCore implements AutoCloseable {
 				features13.pNext(meshEnabled.address());
 			}
 			VkPhysicalDeviceVulkan12Features features12 = VkPhysicalDeviceVulkan12Features.calloc(stack).sType$Default()
-					.timelineSemaphore(true).hostQueryReset(true).pNext(features13.address());
+					.timelineSemaphore(true).hostQueryReset(true).bufferDeviceAddress(bufferDeviceAddress).pNext(features13.address());
 			VkPhysicalDeviceVulkan11Features features11 = VkPhysicalDeviceVulkan11Features.calloc(stack).sType$Default()
 					.shaderDrawParameters(true).pNext(features12.address());
 			VkPhysicalDeviceFeatures supported = VkPhysicalDeviceFeatures.malloc(stack);
@@ -248,6 +255,9 @@ public final class VkCore implements AutoCloseable {
 			VmaAllocatorCreateInfo allocatorInfo = VmaAllocatorCreateInfo.calloc(stack)
 					.instance(instance).physicalDevice(physicalDevice).device(device)
 					.pVulkanFunctions(functions).vulkanApiVersion(VK13.VK_API_VERSION_1_3);
+			if (bufferDeviceAddress) {
+				allocatorInfo.flags(Vma.VMA_ALLOCATOR_CREATE_BUFFER_DEVICE_ADDRESS_BIT);
+			}
 			check(Vma.vmaCreateAllocator(allocatorInfo, p), "vmaCreateAllocator");
 			allocator = p.get(0);
 
@@ -491,6 +501,15 @@ public final class VkCore implements AutoCloseable {
 			var total = stats.total().statistics();
 			return total.allocationCount() + " allocations, " + (total.allocationBytes() >> 20) + " MB used / "
 					+ (total.blockBytes() >> 20) + " MB held";
+		}
+	}
+
+	/** Returns zero when this device was not created with buffer-device-address support. */
+	public long bufferDeviceAddress(long buffer) {
+		if (!bufferDeviceAddress) return 0;
+		try (MemoryStack stack = stackPush()) {
+			VkBufferDeviceAddressInfo info = VkBufferDeviceAddressInfo.calloc(stack).sType$Default().buffer(buffer);
+			return vkGetBufferDeviceAddress(device, info);
 		}
 	}
 
