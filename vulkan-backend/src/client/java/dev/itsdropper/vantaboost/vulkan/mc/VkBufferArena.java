@@ -1,0 +1,120 @@
+package dev.itsdropper.vantaboost.vulkan.mc;
+
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+import java.util.TreeMap;
+
+import dev.itsdropper.vantaboost.vulkan.core.VkCore;
+
+/**
+ * Reusable device-local buffer storage. Allocations share backing VkBuffers; freeing is the caller's
+ * responsibility to defer until the last submission that references an allocation has completed.
+ *
+ * This first-generation arena deliberately grows by adding pages rather than moving live allocations.
+ */
+final class VkBufferArena implements AutoCloseable {
+    private static final long PAGE_SIZE = 16L * 1024 * 1024;
+    private static final long ALIGNMENT = 256;
+
+    static final class Allocation {
+        final Page page;
+        final long offset;
+        final long size;
+
+        private Allocation(Page page, long offset, long size) {
+            this.page = page;
+            this.offset = offset;
+            this.size = size;
+        }
+
+        long buffer() { return page.buffer.handle(); }
+    }
+
+    private static final class Page {
+        final VkCore.Buffer buffer;
+        final TreeMap<Long, Long> free = new TreeMap<>();
+
+        Page(VkCore.Buffer buffer, long size) {
+            this.buffer = buffer;
+            free.put(0L, size);
+        }
+
+        Allocation allocate(long size) {
+            for (Map.Entry<Long, Long> entry : free.entrySet()) {
+                long start = entry.getKey();
+                long length = entry.getValue();
+                long aligned = align(start);
+                long padding = aligned - start;
+                if (length - padding < size) continue;
+                free.remove(start);
+                if (padding > 0) free.put(start, padding);
+                long end = aligned + size;
+                long remainder = start + length - end;
+                if (remainder > 0) free.put(end, remainder);
+                return new Allocation(this, aligned, size);
+            }
+            return null;
+        }
+
+        void release(long offset, long size) {
+            long start = offset;
+            long length = size;
+            Map.Entry<Long, Long> lower = free.floorEntry(start);
+            if (lower != null && lower.getKey() + lower.getValue() == start) {
+                start = lower.getKey();
+                length += lower.getValue();
+                free.remove(lower.getKey());
+            }
+            Map.Entry<Long, Long> higher = free.ceilingEntry(start);
+            if (higher != null && start + length == higher.getKey()) {
+                length += higher.getValue();
+                free.remove(higher.getKey());
+            }
+            free.put(start, length);
+        }
+    }
+
+    private final VkCore core;
+    private final int usage;
+    private final List<Page> pages = new ArrayList<>();
+    private boolean closed;
+
+    VkBufferArena(VkCore core, int usage) {
+        this.core = core;
+        this.usage = usage;
+    }
+
+    Allocation allocate(long requested) {
+        if (closed) throw new IllegalStateException("Buffer arena is closed");
+        if (requested <= 0) throw new IllegalArgumentException("Allocation size must be positive");
+        long size = align(requested);
+        for (Page page : pages) {
+            Allocation allocation = page.allocate(size);
+            if (allocation != null) return allocation;
+        }
+        long pageSize = Math.max(PAGE_SIZE, size);
+        Page page = new Page(core.createBuffer(pageSize, usage, false), pageSize);
+        pages.add(page);
+        Allocation allocation = page.allocate(size);
+        if (allocation == null) throw new IllegalStateException("New arena page could not satisfy allocation");
+        return allocation;
+    }
+
+    void release(Allocation allocation) {
+        if (allocation == null) return;
+        allocation.page.release(allocation.offset, allocation.size);
+    }
+
+    private static long align(long value) {
+        return (value + ALIGNMENT - 1) & -ALIGNMENT;
+    }
+
+    @Override
+    public void close() {
+        if (closed) return;
+        closed = true;
+        for (Page page : pages) core.destroy(page.buffer);
+        pages.clear();
+    }
+}
