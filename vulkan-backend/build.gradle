@@ -10,7 +10,6 @@ repositories {
     maven { url = "https://maven.fabricmc.net/" }
     maven { url = "https://api.modrinth.com/maven" }
     mavenCentral()
-    maven { url = "https://jitpack.io" }
 }
 
 loom {
@@ -23,14 +22,16 @@ loom {
     }
 }
 
+// Keep the optional Vanta Client bridge source in-tree, but out of this build until
+// its API artifact is published reliably. The Vulkan backend remains standalone.
+sourceSets.client.java.exclude("dev/itsdropper/vantaboost/vulkan/integration/**")
+
 dependencies {
     minecraft "com.mojang:minecraft:1.21.11"
     mappings "net.fabricmc:yarn:1.21.11+build.6:v2"
     modImplementation "net.fabricmc:fabric-loader:0.18.1"
     // Compile against the exact Fabric 1.21.11 Sodium 0.8.12 API; runtime remains user-provided.
     modCompileOnly "maven.modrinth:AANobbMI:NFkjnzWE"
-    // Vanta Client public API is compile-time only; the client supplies it at runtime.
-    modCompileOnly "com.github.ItsDropper.Vanta-Client:vanta-api:5f594b7ee2c4111dd1d321ce3657f7b7c02cd72d"
 
     // Match Minecraft 1.21.11's bundled LWJGL ABI.
     implementation "org.lwjgl:lwjgl-vulkan:3.3.3"
@@ -57,7 +58,6 @@ tasks.withType(JavaCompile).configureEach {
     options.encoding = "UTF-8"
 }
 
- 
 // Publish the remapped (intermediary) jar for the Mojang-mapped root project to nest.
 configurations {
     vulkanRemappedElements {
