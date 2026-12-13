@@ -466,7 +466,7 @@ final class VkMeshPipeline implements AutoCloseable {
 			vkCmdPushConstants(commands, layout, VK_SHADER_STAGE_TASK_BIT_EXT | VK_SHADER_STAGE_MESH_BIT_EXT, 0, push);
 		}
 		vkCmdBindPipeline(commands, VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline);
-		vkCmdDrawMeshTasksEXT(commands, (drawCount + 31) / 32, 1, 1);
+		vkCmdDrawMeshTasksEXT(commands, (drawCount + TASK_GROUP_SIZE - 1) / TASK_GROUP_SIZE, 1, 1);
 	}
 
 	private static void plane(ByteBuffer target, int index, float x, float y, float z, float w) {
