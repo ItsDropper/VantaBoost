@@ -12,6 +12,7 @@ import org.lwjgl.vulkan.*;
 import static dev.itsdropper.vantaboost.vulkan.core.VkCore.check;
 import static org.lwjgl.system.MemoryStack.stackPush;
 import static org.lwjgl.vulkan.EXTMeshShader.*;
+import static org.lwjgl.vulkan.KHRPushDescriptor.*;
 import static org.lwjgl.vulkan.VK13.*;
 
 /**
@@ -24,6 +25,7 @@ import static org.lwjgl.vulkan.VK13.*;
 public final class VkMeshPipeline implements AutoCloseable {
 
 	private final VkCore core;
+	private final long descriptorLayout;
 	private final long layout;
 	private final long pipeline;
 
@@ -43,6 +45,7 @@ public final class VkMeshPipeline implements AutoCloseable {
 		long task = 0;
 		long mesh = 0;
 		long fragment = 0;
+		long createdDescriptorLayout = 0;
 		long createdLayout = 0;
 		long createdPipeline = 0;
 		try (ShaderCompiler compiler = new ShaderCompiler()) {
@@ -54,8 +57,19 @@ public final class VkMeshPipeline implements AutoCloseable {
 
 			try (MemoryStack stack = stackPush()) {
 				LongBuffer handle = stack.mallocLong(1);
-				check(vkCreatePipelineLayout(core.device, VkPipelineLayoutCreateInfo.calloc(stack).sType$Default(), null, handle),
-						"mesh pipeline layout " + name);
+				VkDescriptorSetLayoutBinding.Buffer descriptorBindings = VkDescriptorSetLayoutBinding.calloc(2, stack);
+				int descriptorStages = VK_SHADER_STAGE_MESH_BIT_EXT | (task == 0 ? 0 : VK_SHADER_STAGE_TASK_BIT_EXT);
+				for (int i = 0; i < 2; i++) {
+					descriptorBindings.get(i).binding(i).descriptorType(VK_DESCRIPTOR_TYPE_STORAGE_BUFFER)
+						.descriptorCount(1).stageFlags(descriptorStages);
+				}
+				VkDescriptorSetLayoutCreateInfo descriptorInfo = VkDescriptorSetLayoutCreateInfo.calloc(stack).sType$Default()
+						.flags(VK_DESCRIPTOR_SET_LAYOUT_CREATE_PUSH_DESCRIPTOR_BIT_KHR).pBindings(descriptorBindings);
+				check(vkCreateDescriptorSetLayout(core.device, descriptorInfo, null, handle), "mesh descriptor layout " + name);
+				createdDescriptorLayout = handle.get(0);
+				VkPipelineLayoutCreateInfo layoutInfo = VkPipelineLayoutCreateInfo.calloc(stack).sType$Default()
+						.pSetLayouts(stack.longs(createdDescriptorLayout));
+				check(vkCreatePipelineLayout(core.device, layoutInfo, null, handle), "mesh pipeline layout " + name);
 				createdLayout = handle.get(0);
 
 				int stageCount = task == 0 ? 2 : 3;
@@ -99,12 +113,14 @@ public final class VkMeshPipeline implements AutoCloseable {
 		} catch (RuntimeException e) {
 			if (createdPipeline != 0) vkDestroyPipeline(core.device, createdPipeline, null);
 			if (createdLayout != 0) vkDestroyPipelineLayout(core.device, createdLayout, null);
+			if (createdDescriptorLayout != 0) vkDestroyDescriptorSetLayout(core.device, createdDescriptorLayout, null);
 			throw e;
 		} finally {
 			if (task != 0) vkDestroyShaderModule(core.device, task, null);
 			if (mesh != 0) vkDestroyShaderModule(core.device, mesh, null);
 			if (fragment != 0) vkDestroyShaderModule(core.device, fragment, null);
 		}
+		descriptorLayout = createdDescriptorLayout;
 		layout = createdLayout;
 		pipeline = createdPipeline;
 	}
@@ -120,10 +136,28 @@ public final class VkMeshPipeline implements AutoCloseable {
 		}
 	}
 
-	/** Binds this pipeline and emits mesh workgroups. Call while the matching dynamic render pass is active. */
-	public void draw(VkCommandBuffer commandBuffer, int groupsX, int groupsY, int groupsZ) {
+	/**
+	 * Binds the Sodium region's existing vertex/index allocations as read-only shader data and emits mesh workgroups.
+	 * Both buffers must have VK_BUFFER_USAGE_STORAGE_BUFFER_BIT and remain alive through command submission.
+	 */
+	public void draw(VkCommandBuffer commandBuffer, long vertexBuffer, long vertexOffset, long vertexRange,
+			long indexBuffer, long indexOffset, long indexRange, int groupsX, int groupsY, int groupsZ) {
+		if (vertexBuffer == 0 || indexBuffer == 0 || vertexRange <= 0 || indexRange <= 0) {
+			throw new IllegalArgumentException("Mesh shader input buffers and ranges must be valid");
+		}
 		if (groupsX <= 0 || groupsY <= 0 || groupsZ <= 0) {
 			throw new IllegalArgumentException("Mesh workgroup counts must be positive");
+		}
+		try (MemoryStack stack = stackPush()) {
+			VkDescriptorBufferInfo.Buffer buffers = VkDescriptorBufferInfo.calloc(2, stack);
+			buffers.get(0).buffer(vertexBuffer).offset(vertexOffset).range(vertexRange);
+			buffers.get(1).buffer(indexBuffer).offset(indexOffset).range(indexRange);
+			VkWriteDescriptorSet.Buffer writes = VkWriteDescriptorSet.calloc(2, stack);
+			for (int i = 0; i < 2; i++) {
+				writes.get(i).sType$Default().dstBinding(i).descriptorType(VK_DESCRIPTOR_TYPE_STORAGE_BUFFER)
+						.descriptorCount(1).pBufferInfo(buffers.get(i));
+			}
+			vkCmdPushDescriptorSetKHR(commandBuffer, VK_PIPELINE_BIND_POINT_GRAPHICS, layout, 0, writes);
 		}
 		vkCmdBindPipeline(commandBuffer, VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline);
 		vkCmdDrawMeshTasksEXT(commandBuffer, groupsX, groupsY, groupsZ);
@@ -133,5 +167,6 @@ public final class VkMeshPipeline implements AutoCloseable {
 	public void close() {
 		vkDestroyPipeline(core.device, pipeline, null);
 		vkDestroyPipelineLayout(core.device, layout, null);
+		vkDestroyDescriptorSetLayout(core.device, descriptorLayout, null);
 	}
 }
