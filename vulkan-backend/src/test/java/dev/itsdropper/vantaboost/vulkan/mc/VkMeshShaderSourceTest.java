@@ -43,11 +43,11 @@ class VkMeshShaderSourceTest {
 
     @Test
     void regionDrawsExpandIntoOnlyRequiredTaskGroups() {
-        assertEquals(0, SodiumTerrain.taskGroupCount(0));
-        assertEquals(1, SodiumTerrain.taskGroupCount(1));
-        assertEquals(1, SodiumTerrain.taskGroupCount(32));
-        assertEquals(2, SodiumTerrain.taskGroupCount(33));
-        assertEquals(3, SodiumTerrain.taskGroupCount(65));
+        assertEquals(0, VkMeshPipeline.taskGroupCount(0));
+        assertEquals(1, VkMeshPipeline.taskGroupCount(1));
+        assertEquals(1, VkMeshPipeline.taskGroupCount(32));
+        assertEquals(2, VkMeshPipeline.taskGroupCount(33));
+        assertEquals(3, VkMeshPipeline.taskGroupCount(65));
     }
 
     @Test
