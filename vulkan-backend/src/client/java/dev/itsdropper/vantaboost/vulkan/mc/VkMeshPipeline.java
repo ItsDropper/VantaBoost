@@ -34,7 +34,8 @@ import static org.lwjgl.vulkan.VK13.*;
 final class VkMeshPipeline implements AutoCloseable {
 
 	private static final int PUSH_BYTES = 96;
-	static final int DRAW_RECORD_BYTES = 16;
+	static final int TASK_GROUP_SIZE = 32;
+	static final int DRAW_RECORD_BYTES = 20;
 	static final int REGION_RECORD_BYTES = 40;
 	private static final int INDICES_PER_MESH = 252;
 	private static final Pattern LOOSE = Pattern.compile(
@@ -58,6 +59,7 @@ final class VkMeshPipeline implements AutoCloseable {
 				uint firstIndex;
 				int vertexOffset;
 				uint regionIndex;
+				int currentTime;
 			};
 			struct RegionCommand {
 				uint64_t vertexAddress;
@@ -66,7 +68,7 @@ final class VkMeshPipeline implements AutoCloseable {
 				float regionX;
 				float regionY;
 				float regionZ;
-				int currentTime;
+				uint reserved;
 			};
 			layout(set = 0, binding = 6, std430) readonly buffer DrawData { DrawCommand drawCommands[]; };
 			layout(set = 0, binding = 7, std430) readonly buffer RegionData { RegionCommand regionCommands[]; };
@@ -80,22 +82,41 @@ final class VkMeshPipeline implements AutoCloseable {
 			taskPayloadSharedEXT VeloTaskPayload veloPayload;
 			shared uint veloMaxMeshGroups;
 			shared uint veloVisibleCount;
+			shared uint veloRegionVisible;
+			shared uint veloRegionIndex;
 			void main() {
 				uint lane = gl_LocalInvocationIndex;
 				uint drawIndex = gl_WorkGroupID.x * 32u + lane;
 				if (lane == 0u) {
 					veloMaxMeshGroups = 0u;
 					veloVisibleCount = 0u;
+					DrawCommand firstCommand = drawCommands[gl_WorkGroupID.x * 32u];
+					veloRegionIndex = firstCommand.regionIndex;
+					RegionCommand firstRegion = regionCommands[veloRegionIndex];
+					vec3 regionLower = vec3(firstRegion.regionX, firstRegion.regionY, firstRegion.regionZ) - vec3(2.0);
+					vec3 regionUpper = vec3(firstRegion.regionX + 130.0, firstRegion.regionY + 66.0, firstRegion.regionZ + 130.0);
+					bool regionVisible = true;
+					for (int i = 0; i < 6; i++) {
+						vec3 positive = mix(regionLower, regionUpper, greaterThanEqual(cullPlanes[i].xyz, vec3(0.0)));
+						if (dot(cullPlanes[i].xyz, positive) + cullPlanes[i].w < 0.0) {
+							regionVisible = false;
+							break;
+						}
+					}
+					veloRegionVisible = regionVisible ? 1u : 0u;
 				}
 				barrier();
 
-				bool visible = drawIndex < uint(drawCommands.length());
+				bool visible = veloRegionVisible != 0u && drawIndex < uint(drawCommands.length());
 				DrawCommand command;
 				RegionCommand region;
 				if (visible) {
 					command = drawCommands[drawIndex];
-					region = regionCommands[command.regionIndex];
-					visible = command.indexCount >= 3u && region.vertexAddress != 0ul && region.indexAddress != 0ul;
+					visible = command.regionIndex == veloRegionIndex && command.indexCount >= 3u;
+					if (visible) {
+						region = regionCommands[command.regionIndex];
+						visible = region.vertexAddress != 0ul && region.indexAddress != 0ul;
+					}
 				}
 				if (visible) {
 					VertexData vertices = VertexData(region.vertexAddress);
@@ -180,6 +201,7 @@ final class VkMeshPipeline implements AutoCloseable {
 				uint firstIndex;
 				int vertexOffset;
 				uint regionIndex;
+				int currentTime;
 			};
 			struct RegionCommand {
 				uint64_t vertexAddress;
@@ -188,7 +210,7 @@ final class VkMeshPipeline implements AutoCloseable {
 				float regionX;
 				float regionY;
 				float regionZ;
-				int currentTime;
+				uint reserved;
 			};
 			layout(set = 0, binding = 6, std430) readonly buffer DrawData { DrawCommand drawCommands[]; };
 			layout(set = 0, binding = 7, std430) readonly buffer RegionData { RegionCommand regionCommands[]; };
@@ -201,7 +223,7 @@ final class VkMeshPipeline implements AutoCloseable {
 			};
 			taskPayloadSharedEXT VeloTaskPayload veloPayload;
 			#define u_RegionOffset vec3(drawRegion.regionX, drawRegion.regionY, drawRegion.regionZ)
-			#define u_CurrentTime drawRegion.currentTime
+			#define u_CurrentTime draw.currentTime
 			%CHUNK_MACROS%
 			""";
 		String main = """
