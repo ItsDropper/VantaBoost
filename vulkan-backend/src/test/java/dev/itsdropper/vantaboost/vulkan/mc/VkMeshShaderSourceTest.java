@@ -25,15 +25,18 @@ class VkMeshShaderSourceTest {
 
     @Test
     void compactDrawAbiUsesSeparateRegionRecords() {
-        assertEquals(20, VkMeshPipeline.DRAW_RECORD_BYTES);
+        assertEquals(16, VkMeshPipeline.DRAW_RECORD_BYTES);
         assertEquals(40, VkMeshPipeline.REGION_RECORD_BYTES);
+        assertEquals(8, VkMeshPipeline.REGION_BATCH_RECORD_BYTES);
 
         String task = VkMeshPipeline.taskShaderSource();
         assertTrue(task.contains("binding = 6, std430) readonly buffer DrawData"));
         assertTrue(task.contains("binding = 7, std430) readonly buffer RegionData"));
+        assertTrue(task.contains("binding = 8, std430) readonly buffer RegionBatchData"));
+        assertTrue(task.contains("regionBatchCommands[firstCommand.regionIndex]"));
         assertTrue(task.contains("veloRegionVisible"));
         assertTrue(task.contains("regionUpper = vec3(firstRegion.regionX + 130.0, firstRegion.regionY + 66.0, firstRegion.regionZ + 130.0)"));
-        assertTrue(task.contains("command.regionIndex == veloRegionIndex"));
+        assertTrue(task.contains("batchRegion.regionIndex == veloRegionIndex"));
 
         assertTrue(task.contains("regionCommands[command.regionIndex]"));
     }
