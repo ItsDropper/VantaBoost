@@ -3,10 +3,11 @@ package dev.itsdropper.vantaboost.vulkan.mc;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+
 import java.nio.ByteBuffer;
 
 import dev.itsdropper.vantaboost.vulkan.core.ShaderCompiler;
-import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.Test;\n\nimport static org.lwjgl.vulkan.VK13.VK_PIPELINE_STAGE_2_ALL_GRAPHICS_BIT;\nimport static org.lwjgl.vulkan.VK13.VK_PIPELINE_STAGE_2_TRANSFER_BIT;
 import org.lwjgl.system.MemoryUtil;
 
 class VkMeshShaderSourceTest {
