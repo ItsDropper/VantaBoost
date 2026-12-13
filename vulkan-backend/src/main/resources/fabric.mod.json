@@ -21,6 +21,9 @@
   "entrypoints": {
     "client": [
       "dev.itsdropper.vantaboost.vulkan.VulkanBackendClient"
+    ],
+    "vanta": [
+      "dev.itsdropper.vantaboost.vulkan.integration.VantaBoostIntegration"
     ]
   }
 }
