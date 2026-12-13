@@ -45,7 +45,7 @@ final class SodiumCommands implements CommandList {
 
 	/** What stands behind one of Sodium's buffers. */
 	static final class Storage {
-		VkCore.Buffer own;
+		VkBufferArena.Allocation allocation;
 		long ring;
 		long ringOffset;
 		long ringSubmission;
@@ -98,11 +98,13 @@ final class SodiumCommands implements CommandList {
 
 	private final Map<GlBufferMapping, Mapping> mappings = new IdentityHashMap<>();
 	private final DrawList draws = new DrawList();
+	private final VkBufferArena arena;
 	private GlTessellation tessellating;
 
 	SodiumCommands(VkGpuDevice device) {
 		this.device = device;
 		this.stream = device.stream;
+		this.arena = new VkBufferArena(stream.core, USAGE);
 	}
 
 	/** Region draws keep what this returns (SodiumTessellation): one object per buffer until the buffer is deleted. */
@@ -126,10 +128,10 @@ final class SodiumCommands implements CommandList {
 			}
 			return storage.ring;
 		}
-		if (storage.own == null) {
+		if (storage.allocation == null) {
 			allocate(storage, Math.max(storage.size, 16));
 		}
-		return storage.own.handle();
+		return storage.allocation.buffer();
 	}
 
 	long offset(GlBuffer buffer) {
@@ -137,19 +139,19 @@ final class SodiumCommands implements CommandList {
 	}
 
 	static long offset(Storage storage) {
-		return storage.ring != 0 ? storage.ringOffset : 0;
+		return storage.ring != 0 ? storage.ringOffset : storage.allocation == null ? 0 : storage.allocation.offset;
 	}
 
 	private void allocate(Storage storage, long size) {
 		release(storage);
-		storage.own = stream.core.createBuffer(size, USAGE, false);
+		storage.allocation = arena.allocate(size);
 	}
 
 	private void release(Storage storage) {
-		VkCore.Buffer old = storage.own;
+		VkBufferArena.Allocation old = storage.allocation;
 		if (old != null) {
-			stream.defer(() -> stream.core.destroy(old));
-			storage.own = null;
+			stream.defer(() -> arena.release(old));
+			storage.allocation = null;
 		}
 		storage.ring = 0;
 		storage.written.list.clear();
@@ -174,15 +176,15 @@ final class SodiumCommands implements CommandList {
 		if (size <= 0) {
 			return;
 		}
-		if (target.own == null) {
+		if (target.allocation == null) {
 			allocate(target, Math.max(target.size, targetOffset + size));
 		}
 		stream.beforeTransfer();
 		order(sourceStorage, sourceOffset, target, targetOffset, size);
 		try (MemoryStack stack = stackPush()) {
 			VkBufferCopy.Buffer region = VkBufferCopy.calloc(1, stack);
-			region.get(0).srcOffset(sourceOffset).dstOffset(targetOffset).size(size);
-			vkCmdCopyBuffer(stream.cmd(), source, target.own.handle(), region);
+			region.get(0).srcOffset(sourceOffset).dstOffset(target.allocation.offset + targetOffset).size(size);
+			vkCmdCopyBuffer(stream.cmd(), source, target.allocation.buffer(), region);
 		}
 	}
 
@@ -349,6 +351,9 @@ final class SodiumCommands implements CommandList {
 
 	@Override
 	public void close() {
+		for (Storage storage : storages.values()) release(storage);
+		storages.clear();
+		stream.defer(arena::close);
 	}
 
 	@Override
