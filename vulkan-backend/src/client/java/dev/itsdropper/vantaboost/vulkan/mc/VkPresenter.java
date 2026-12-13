@@ -78,6 +78,7 @@ final class VkPresenter {
 		this.timers = timers;
 		this.core = core;
 		this.stream = stream;
+		stream.profileTimers(timers);
 		for (int i = 0; i < acquireSemaphores.length; i++) {
 			acquireSemaphores[i] = semaphore();
 		}
