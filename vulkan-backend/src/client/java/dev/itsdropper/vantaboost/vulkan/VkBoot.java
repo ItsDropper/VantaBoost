@@ -65,7 +65,7 @@ public final class VkBoot {
         if (!active()) {
             return new GlBackend(window, debugVerbosity, sync, shaderSources, renderDebugLabels);
         }
-        Path cache = FabricLoader.getInstance().getGameDir().resolve("vantaboost-vulkan");
+        Path cache = FabricLoader.getInstance().getGameDir().resolve(".vantaboost").resolve("cache");
         try {
             device = new VkGpuDevice(window, shaderSources, vsync, cache);
             LOGGER.info("VantaBoost Vulkan renderer initialized: {}", device.getImplementationInformation());
