@@ -683,3 +683,18 @@ A genuine in-tree Vulkan backend is not a small mixin optimization. It requires 
 - Benchmark plan: Compare endFrame CPU p50/p95/p99 and CPU utilization with identical scenes, both stats-disabled and stats-enabled.
 - Benchmark results: None yet.
 - Rollback condition: Revert if deferred destruction or ring trimming is observably delayed beyond the intended frame cadence, or any regression appears in resource lifetime tests.
+
+### [VB-VK8] Overlap scene submission with presenter handoff
+
+- Status: Implemented — CI pending; runtime and target-hardware validation required
+- Subsystem: Vulkan frame submission and swapchain presentation
+- Relevant source path: `vulkan-backend/src/client/java/dev/itsdropper/vantaboost/vulkan/mc/VkPresenter.java`
+- Implementation commit: [d9bc8e4](https://github.com/ItsDropper/VantaBoost/commit/d9bc8e4d6d5bdb5d22b8455b0d5b54fe993eadb0)
+- Code-level bottleneck: In the steady-state visible-frame path, `endFrame()` previously called `idle()` before submitting the current frame. The wait covers the presenter thread's prior `vkQueuePresentKHR` and next `vkAcquireNextImageKHR` work. The current frame's recorded scene commands therefore remained unsubmitted while the CPU waited for that unrelated present/acquire cycle. The existing presenter timing counters can quantify the duration of this wait on target hardware; no timing distribution is available yet.
+- Mechanism: For a valid visible frame with a current swapchain, end the scene GPU timer and submit the scene command buffer with no swapchain semaphore dependency before waiting for the presenter. Once the previous present/acquire cycle completes, record a separate screen-blit submission that waits on the acquired-image semaphore and signals the per-image render semaphore. Same-queue submission order preserves scene-before-blit ordering. Swapchain recreation remains an exclusive path: `ensureSwapchain()` idles the presenter before submitting outstanding work, dropping an acquired image, and recreating the swapchain.
+- Expected effect: Allows the GPU to begin executing the scene while the CPU is waiting for the previous present/acquire cycle, reducing avoidable GPU starvation. It does not shorten the present/acquire wait itself and may show little benefit when the GPU is already saturated or the wait is negligible.
+- Correctness constraints: Preserve the present thread's swapchain ownership, queue submission ordering through `beforeSubmit`, acquired-image semaphore wait at the transfer stage, per-image render semaphore signaling, and frame serial accounting. Keep recreation and resize on the idle path. Do not remove binary semaphore reuse waits.
+- Validation plan: Gradle build/tests and all client mixin smoke tests; Vulkan validation-layer run covering normal frames, resize, minimize/restore, VSync changes, out-of-date/suboptimal acquire/present, and shutdown. On target hardware, compare identical warm scenes with this change enabled/disabled, recording presenter idle-wait distributions, GPU frame time, CPU render-thread time, average FPS, and p50/p95/p99 frame times. Repeat with stats disabled for acceptance measurements.
+- Benchmark results: None yet. This is a scheduling overlap change, not a measured FPS claim.
+- Rollback condition: Revert if validation reports semaphore/swapchain hazards, frame output changes, resize/minimize regressions appear, or repeated measurements show worse p95/p99 frame times.
+
