@@ -646,7 +646,7 @@ public final class SodiumTerrain {
 			out += 20;
 		}
 		if (!shadowPass && packOverride == null && terrain.drawPack == null && extra == null
-				&& device.core.meshShader && device.core.taskShader && terrain.vertexStride == 20
+				&& VantaBoostSettings.gpuMeshPath() && device.core.meshShader && device.core.taskShader && terrain.vertexStride == 20
 				&& terrain.projectionSet && terrain.modelViewSet && terrain.meshTaskSource != null
 				&& tessellation.chunkStorage != null) {
 			long maxStorage = device.core.limits.maxStorageBufferRange() & 0xFFFFFFFFL;
