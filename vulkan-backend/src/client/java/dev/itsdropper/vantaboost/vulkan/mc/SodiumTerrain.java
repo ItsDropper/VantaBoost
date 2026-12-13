@@ -643,6 +643,12 @@ public final class SodiumTerrain {
 		long indices = commandList.handle(indexStorage);
 		long indexOffset = SodiumCommands.offset(indexStorage);
 
+		// Resolve chunk storage before selecting the GPU mesh path; it does not need indexed descriptors.
+		if (terrain.chunkData != null && tessellation.chunkData != terrain.chunkData) {
+			tessellation.chunkData = terrain.chunkData;
+			tessellation.chunkStorage = commandList.storage(terrain.chunkData);
+		}
+
 		// Keep stable residency metadata independently of the transient per-frame indirect command buffer.
 		SodiumCommands.Storage chunkStorage = tessellation.chunkStorage;
 		long chunkBuffer = chunkStorage == null ? 0 : commandList.handle(chunkStorage);
