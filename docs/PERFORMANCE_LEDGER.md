@@ -670,3 +670,16 @@ A genuine in-tree Vulkan backend is not a small mixin optimization. It requires 
 - Benchmark results: None yet.
 - Rollback condition: Remove or gate any instrumentation that measurably changes frame pacing when disabled, or any instrumentation that introduces allocation/locking in the per-frame path.
 - Decision: Keep the current queue policy unchanged until the wait breakdown identifies a bottleneck.
+
+### [VB-VK7] Avoid duplicate timeline polling in presenter frame loop
+
+- Status: Implemented — CI pending; hardware impact not yet measured
+- Subsystem: Vulkan presenter frame-slot retirement
+- Relevant source path: `vulkan-backend/src/client/java/dev/itsdropper/vantaboost/vulkan/mc/VkPresenter.java`
+- Root cause: `endFrame()` waited for a frame-slot serial with `stream.await()` and then unconditionally called `stream.collect()`. The await path already checks the timeline and, when needed, collects after the wait. This caused a second timeline-counter query and deferred-resource/ring maintenance pass in the same frame.
+- Mechanism: Track whether a frame-slot wait occurred. When it did, rely on `await()`'s completed-serial check or post-wait collection; call `collect()` explicitly only on frames without a slot wait.
+- Expected effect: Removes a redundant Vulkan timeline query and duplicate collection traversal on frames that wait for slot reuse. This is a small CPU-side hot-path reduction, not a GPU throughput improvement.
+- Correctness constraints: `await()` returns immediately only when the target serial is already at or below the cached completed value, in which case deferred work through that serial has already been collected. Otherwise it waits and calls `collect()`. Do not change the timeline or frame-slot ownership semantics.
+- Benchmark plan: Compare endFrame CPU p50/p95/p99 and CPU utilization with identical scenes, both stats-disabled and stats-enabled.
+- Benchmark results: None yet.
+- Rollback condition: Revert if deferred destruction or ring trimming is observably delayed beyond the intended frame cadence, or any regression appears in resource lifetime tests.
