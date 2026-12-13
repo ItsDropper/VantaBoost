@@ -81,12 +81,26 @@ final class VkStream {
 	long transferEpoch = 1;
 
 	// per-frame counts for -Dvantaboost.vulkan.stats=true
-	private static final boolean STATS = Boolean.getBoolean("vantaboost.vulkan.stats");
+	static final boolean STATS = Boolean.getBoolean("vantaboost.vulkan.stats");
 	int statInstances;
 	int statBarriers;
 	int statSubmits;
 	int statDraws;
 	long statUploadBytes;
+	long statTerrainDrawNanos;
+	long statMeshFlushNanos;
+	int statTerrainDrawCalls;
+	int statMeshFlushes;
+
+	void recordTerrainDraw(long nanos) {
+		statTerrainDrawNanos += nanos;
+		statTerrainDrawCalls++;
+	}
+
+	void recordMeshFlush(long nanos) {
+		statMeshFlushNanos += nanos;
+		statMeshFlushes++;
+	}
 
 	private int statFrames;
 	/** More of the stats line from the device: what is alive right now. */
@@ -228,6 +242,10 @@ final class VkStream {
 						"GPU pass time per frame: graphics {} ms ({} samples), compute {} ms ({} samples)",
 						profileNanos[PROFILE_GRAPHICS] / 1e6 / 2000.0, profileSamplesCount[PROFILE_GRAPHICS],
 						profileNanos[PROFILE_COMPUTE] / 1e6 / 2000.0, profileSamplesCount[PROFILE_COMPUTE]);
+			org.slf4j.LoggerFactory.getLogger("vantaboost-vulkan").info(
+						"terrain CPU per frame: draw {} ms ({} calls), mesh flush {} ms ({} flushes)",
+						statTerrainDrawNanos / 1e6 / 2000.0, statTerrainDrawCalls,
+						statMeshFlushNanos / 1e6 / 2000.0, statMeshFlushes);
 			org.slf4j.LoggerFactory.getLogger("vantaboost-vulkan").info("live: {}, {} deferred, {} + {} ring blocks, {}",
 					core.memoryStats(), deferred.size(), bulk.retired.size(), gpu.retired.size(), liveStats.get());
 			gpuNanos = 0;
@@ -236,6 +254,8 @@ final class VkStream {
 			java.util.Arrays.fill(profileSamplesCount, 0);
 			statInstances = statBarriers = statSubmits = statDraws = statFrames = 0;
 			statUploadBytes = 0;
+			statTerrainDrawNanos = statMeshFlushNanos = 0;
+			statTerrainDrawCalls = statMeshFlushes = 0;
 		}
 	}
 
