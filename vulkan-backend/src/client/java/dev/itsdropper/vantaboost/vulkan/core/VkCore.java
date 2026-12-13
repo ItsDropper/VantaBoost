@@ -23,6 +23,7 @@ import static org.lwjgl.system.MemoryStack.stackPush;
 import static org.lwjgl.vulkan.KHRPushDescriptor.VK_KHR_PUSH_DESCRIPTOR_EXTENSION_NAME;
 import static org.lwjgl.vulkan.KHRSurface.*;
 import static org.lwjgl.vulkan.KHRSwapchain.*;
+import static org.lwjgl.vulkan.VK11.*;
 import static org.lwjgl.vulkan.VK12.*;
 
 /**
@@ -59,6 +60,10 @@ public final class VkCore implements AutoCloseable {
 	public final boolean logicOp;
 	public final boolean fillModeNonSolid;
 	public final boolean samplerAnisotropy;
+	/** Vulkan mesh-shader support for the Nvidium terrain backend. */
+	public final boolean meshShader;
+	/** Task shaders are optional; mesh shaders can also be dispatched directly. */
+	public final boolean taskShader;
 	public final VkPhysicalDeviceLimits limits;
 	private final VkPhysicalDeviceProperties properties;
 
@@ -168,8 +173,28 @@ public final class VkCore implements AutoCloseable {
 			VkDeviceQueueCreateInfo.Buffer queues = VkDeviceQueueCreateInfo.calloc(1, stack);
 			queues.get(0).sType$Default().queueFamilyIndex(queueFamily)
 					.pQueuePriorities(second ? stack.floats(1f, 1f) : stack.floats(1f));
+			// Mesh shaders are optional for the main renderer, but are the foundation of the
+			// Vulkan Nvidium path. Query the EXT feature struct before enabling the extension.
+			boolean meshExtension = hasDeviceExtension(physicalDevice, EXTMeshShader.VK_EXT_MESH_SHADER_EXTENSION_NAME);
+			VkPhysicalDeviceMeshShaderFeaturesEXT meshSupported = null;
+			if (meshExtension) {
+				meshSupported = VkPhysicalDeviceMeshShaderFeaturesEXT.calloc(stack).sType$Default();
+				VkPhysicalDeviceFeatures2 features2 = VkPhysicalDeviceFeatures2.calloc(stack).sType$Default()
+						.pNext(meshSupported.address());
+				vkGetPhysicalDeviceFeatures2(physicalDevice, features2);
+			}
+			meshShader = meshSupported != null && meshSupported.meshShader();
+			taskShader = meshShader && meshSupported.taskShader();
+			VkPhysicalDeviceMeshShaderFeaturesEXT meshEnabled = null;
+			if (meshShader) {
+				meshEnabled = VkPhysicalDeviceMeshShaderFeaturesEXT.calloc(stack).sType$Default()
+						.meshShader(true).taskShader(taskShader);
+			}
 			VkPhysicalDeviceVulkan13Features features13 = VkPhysicalDeviceVulkan13Features.calloc(stack).sType$Default()
 					.dynamicRendering(true).synchronization2(true);
+			if (meshEnabled != null) {
+				features13.pNext(meshEnabled.address());
+			}
 			VkPhysicalDeviceVulkan12Features features12 = VkPhysicalDeviceVulkan12Features.calloc(stack).sType$Default()
 					.timelineSemaphore(true).hostQueryReset(true).pNext(features13.address());
 			VkPhysicalDeviceVulkan11Features features11 = VkPhysicalDeviceVulkan11Features.calloc(stack).sType$Default()
@@ -194,12 +219,18 @@ public final class VkCore implements AutoCloseable {
 			logicOp = supported.logicOp();
 			fillModeNonSolid = supported.fillModeNonSolid();
 			samplerAnisotropy = supported.samplerAnisotropy();
+			PointerBuffer enabledExtensions = stack.mallocPointer(meshShader ? 3 : 2);
+			enabledExtensions.put(stack.UTF8(VK_KHR_SWAPCHAIN_EXTENSION_NAME))
+					.put(stack.UTF8(VK_KHR_PUSH_DESCRIPTOR_EXTENSION_NAME));
+			if (meshShader) {
+				enabledExtensions.put(stack.UTF8(EXTMeshShader.VK_EXT_MESH_SHADER_EXTENSION_NAME));
+			}
+			enabledExtensions.flip();
 			VkDeviceCreateInfo deviceInfo = VkDeviceCreateInfo.calloc(stack).sType$Default()
 					.pNext(features11.address())
 					.pQueueCreateInfos(queues)
 					.pEnabledFeatures(features)
-					.ppEnabledExtensionNames(stack.pointers(stack.UTF8(VK_KHR_SWAPCHAIN_EXTENSION_NAME),
-							stack.UTF8(VK_KHR_PUSH_DESCRIPTOR_EXTENSION_NAME)));
+					.ppEnabledExtensionNames(enabledExtensions);
 			check(vkCreateDevice(physicalDevice, deviceInfo, null, p), "vkCreateDevice");
 			device = new VkDevice(p.get(0), physicalDevice, deviceInfo);
 			vkGetDeviceQueue(device, queueFamily, 0, p);
@@ -323,6 +354,22 @@ public final class VkCore implements AutoCloseable {
 				}
 			}
 			return false;
+		}
+	}
+
+	private static boolean hasDeviceExtension(VkPhysicalDevice device, String wanted) {
+		try (MemoryStack stack = stackPush()) {
+			IntBuffer count = stack.mallocInt(1);
+			vkEnumerateDeviceExtensionProperties(device, (String) null, count, null);
+			try (VkExtensionProperties.Buffer extensions = VkExtensionProperties.malloc(count.get(0), stack)) {
+				vkEnumerateDeviceExtensionProperties(device, (String) null, count, extensions);
+				for (VkExtensionProperties extension : extensions) {
+					if (extension.extensionNameString().equals(wanted)) {
+						return true;
+					}
+				}
+				return false;
+			}
 		}
 	}
 
