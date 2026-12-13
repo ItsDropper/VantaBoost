@@ -129,6 +129,15 @@ Before treating the prototype as ready for performance comparison, validate thes
 
 Run with profiling enabled to confirm that the scene produces candidates, cache hits, occlusion queries, and positive occlusion results. Then repeat frame-time/JFR comparisons with profiling disabled. Do not proceed to another optimization until this correctness gate passes and the culler demonstrates a repeatable benefit without frame-time regressions.
 
+## CI performance artifacts
+
+Every GitHub Actions build runs Gradle's built-in performance profiler alongside the clean build. The workflow uploads a `vantaboost-ci-performance-<commit>` artifact containing:
+
+- Gradle's HTML task/configuration performance profile under `build/reports/profile/`.
+- Runner metadata (commit, OS, architecture, Java/Gradle versions, CPU and memory) under `build/ci-performance/environment.txt`.
+
+This measures build and test execution, not Minecraft FPS or Vulkan GPU execution. The standard GitHub-hosted runner uses software rendering for its client smoke tests, so its frame rate must never be treated as a hardware performance result. Actual renderer comparisons still require the same controlled GPU, world, camera route, settings and repeated F8 captures described above. The Vulkan backend's `-Dvantaboost.vulkan.stats=true` report additionally records passes, barriers, submissions, draws, scratch upload volume and asynchronous GPU frame time when run on a Vulkan-capable machine.
+
 ## Comparison procedure
 
 1. Build and benchmark the unmodified baseline commit.
