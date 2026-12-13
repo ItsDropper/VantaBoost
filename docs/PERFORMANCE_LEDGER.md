@@ -698,3 +698,16 @@ A genuine in-tree Vulkan backend is not a small mixin optimization. It requires 
 - Benchmark results: None yet. This is a scheduling overlap change, not a measured FPS claim.
 - Rollback condition: Revert if validation reports semaphore/swapchain hazards, frame output changes, resize/minimize regressions appear, or repeated measurements show worse p95/p99 frame times.
 
+
+
+### [VB-90-P0] Separate GPU graphics and compute timing
+
+- Status: Implemented — CI and target-hardware validation pending
+- Subsystem: Vulkan timestamp profiling
+- Relevant source paths: `vulkan-backend/src/client/java/dev/itsdropper/vantaboost/vulkan/mc/VkStream.java`, `vulkan-backend/src/client/java/dev/itsdropper/vantaboost/vulkan/mc/VkTimerPool.java`, `vulkan-backend/src/client/java/dev/itsdropper/vantaboost/vulkan/mc/VkCommandEncoderImpl.java`, and `vulkan-backend/src/client/java/dev/itsdropper/vantaboost/vulkan/mc/VkPresenter.java`
+- Mechanism: Reuse the existing timestamp query pool to time each dynamic-rendering instance and each shader-pack compute dispatch separately. Timestamp brackets are recorded outside dynamic rendering; compute samples exclude surrounding memory barriers and descriptor setup. Results are collected asynchronously after the corresponding timeline submission completes and aggregated over 2,000 frames. The existing whole-frame GPU timer remains unchanged.
+- Diagnostics: With `-Dvantaboost.vulkan.stats=true`, report average whole-frame GPU time plus graphics and compute GPU time per frame and completed sample counts. Query capacity is increased to 256 pairs to reduce sample starvation when many passes are present. Profiling remains disabled when the stats property is false.
+- Interpretation: Graphics and compute timings are separate accumulated GPU durations, not additive wall-clock frame time. GPU overlap and queue ordering mean their sum must not be interpreted as total frame time. The existing whole-frame timestamp is the frame-level reference.
+- Validation: Gradle build/tests, client mixin smoke tests, Vulkan validation layers, then repeated target-hardware runs with stats enabled for diagnosis and disabled for acceptance measurements.
+- Benchmark results: None yet. This instrumentation does not itself claim an FPS improvement.
+- Rollback condition: Remove or gate instrumentation if query pressure, timestamp availability, or frame-time overhead is material when stats are enabled; stats-disabled path must issue no extra timestamp commands.
