@@ -26,8 +26,9 @@ import static org.lwjgl.vulkan.VK13.*;
 /**
  * GPU-driven Sodium terrain path for the compact 20-byte chunk format.
  *
- * One task workgroup is launched per Sodium section draw. It rejects sections outside the camera frustum and emits
- * mesh workgroups for the surviving draw. Each mesh workgroup expands at most 252 indexed vertices into mesh output.
+ * Each task workgroup tests up to 32 Sodium section draws in parallel, rejecting sections outside the camera frustum.
+ * It emits a compact rectangular mesh-workgroup grid for surviving draws; each mesh workgroup expands at most 252
+ * indexed vertices. The indexed fallback remains available on devices without task/mesh shader support.
  * Shader-pack, shadow, non-compact vertex and unsupported-device paths remain on the conventional renderer.
  */
 final class VkMeshPipeline implements AutoCloseable {
