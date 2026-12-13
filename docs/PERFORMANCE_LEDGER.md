@@ -656,3 +656,17 @@ A genuine in-tree Vulkan backend is not a small mixin optimization. It requires 
 - Validation plan: Gradle build/tests; Vulkan validation layers; inspect synchronization validation output; compare frame-time p50/p95/p99 and GPU timestamps in a fixed scene with target-switch-heavy passes.
 - Benchmark results: None yet. Do not treat this as an accepted FPS improvement until runtime validation and controlled measurements pass.
 - Rollback condition: Revert if synchronization validation reports hazards, rendered output changes, or p95/p99 frame times regress.
+
+### [VB-VK6] Instrument presenter and frame-queue stalls
+
+- Status: Instrumentation implemented — CI pending; hardware timing data required before changing queue policy
+- Subsystem: Vulkan presentation, swapchain acquisition, and CPU/GPU frame queue
+- Relevant source path: `vulkan-backend/src/client/java/dev/itsdropper/vantaboost/vulkan/mc/VkPresenter.java`
+- Root cause under investigation: The render thread can wait for the presentation thread to finish presenting/acquiring the next swapchain image (`idle()`), and it can wait for an older GPU timeline submission when the configured frames-in-flight limit is reached. These are different sources of frame pacing stalls and must not be conflated.
+- Mechanism: When `-Dvantaboost.vulkan.stats=true` is enabled, sample endFrame CPU duration, maximum endFrame duration, render-thread idle wait duration, frame-fence wait duration, and synchronous swapchain-acquire duration. Aggregate primitive counters over 2,000 frames and emit averages and maxima. No per-frame objects or logging are added to the hot path when stats are disabled.
+- Expected effect: No direct FPS gain. The instrumentation identifies whether p95/p99 stutter is dominated by present/acquire handoff, GPU queue saturation, or CPU-side endFrame overhead, so the next scheduling change can target the actual bottleneck.
+- Correctness constraints: Preserve present-thread ownership of swapchain operations, binary semaphore wait/signal ordering, frame serial limits, and acquire semaphore reuse. Do not raise the default frames-in-flight count without latency measurements.
+- Benchmark plan: On the target GPU, collect repeated warm runs at frames=1, 2, and 3 with identical scenes and VSync settings. Record average FPS, 1% lows, p95/p99 frame times from an external frame-time capture, GPU timestamps, and the new wait breakdown. Repeat with stats disabled for final performance comparisons.
+- Benchmark results: None yet.
+- Rollback condition: Remove or gate any instrumentation that measurably changes frame pacing when disabled, or any instrumentation that introduces allocation/locking in the per-frame path.
+- Decision: Keep the current queue policy unchanged until the wait breakdown identifies a bottleneck.
