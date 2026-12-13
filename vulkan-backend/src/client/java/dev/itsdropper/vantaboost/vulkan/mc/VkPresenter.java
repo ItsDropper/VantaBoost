@@ -308,7 +308,8 @@ final class VkPresenter {
 		frameSerials[frame] = stream.serial() - 1;
 		frame = (frame + 1) % framesInFlight;
 		// the CPU stays at most framesInFlight - 1 frames ahead
-		if (frameSerials[frame] > 0) {
+		boolean frameSlotWaited = frameSerials[frame] > 0;
+		if (frameSlotWaited) {
 			long waitStart = STATS ? System.nanoTime() : 0;
 			stream.await(frameSerials[frame], -1);
 			if (STATS) {
@@ -318,7 +319,11 @@ final class VkPresenter {
 				statFenceWaits++;
 			}
 		}
-		stream.collect();
+		// await() either observes an already-collected serial or calls collect() after its timeline wait.
+		// Polling the same timeline again here is redundant; keep the per-frame poll only without a slot wait.
+		if (!frameSlotWaited) {
+			stream.collect();
+		}
 		stream.timeFrame(timers, true);
 		stream.frameStats();
 		if (STATS) {
