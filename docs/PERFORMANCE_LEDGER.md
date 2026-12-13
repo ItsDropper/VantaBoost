@@ -561,3 +561,26 @@ A genuine in-tree Vulkan backend is not a small mixin optimization. It requires 
 - Validation evidence: No successful build, nested-jar inspection, Vulkan runtime launch, Sodium terrain test, or controlled benchmark is established by this merge-conflict resolution.
 - Performance: No FPS improvement is claimed.
 - Decision: Keep opt-in and experimental until build, runtime, visual, compatibility, and benchmark gates pass.
+
+
+### [VB-R25] Address-based per-draw terrain records and mesh-shader resource access
+
+- Status: Implemented — build/runtime validation pending
+- Target Minecraft version: 1.21.11
+- Subsystem: Sodium Vulkan terrain task/mesh shaders
+- Relevant source paths: `vulkan-backend/src/client/java/dev/itsdropper/vantaboost/vulkan/mc/SodiumTerrain.java`, `VkMeshPipeline.java`, `SodiumCommands.java`, `VkBufferArena.java`, and `VkCore.java`
+- Profile artifact and commit: No runtime profile captured. Implementation commits: `c5fb6fa` through `4bbfa25`.
+- Measured baseline cost: None. This is a prerequisite architecture change, not a measured optimization.
+- Root cause: The previous task/mesh shader path bound one region's vertex, index, and chunk-data buffers as descriptors and supplied one region offset through push constants. That resource model cannot safely process draws from different Sodium regions in one task dispatch.
+- Hypothesis: A fixed-layout per-draw record containing each draw's geometry and chunk-data device addresses plus its region transform allows task and mesh shader invocations to select resources independently. This removes the single-region resource assumption needed by the later cross-region scheduler.
+- Proposed mechanism: Define a 64-byte std430 record: index count, first index, signed vertex offset, reserved word, three 64-bit device addresses, region offset, and current time. Populate one record per current Sodium draw. Convert the Sodium ChunkData std140 block into a std140 buffer-reference block and access vertex/index/chunk data through per-record buffer references. Keep the conventional indexed indirect command list for fallback.
+- Expected metrics: No direct FPS gain is expected from this wave. It currently still submits one mesh-task dispatch per Sodium region. The next scheduler wave can use the records to batch compatible regions and should reduce CPU dispatch/setup overhead if profiling confirms that overhead is material.
+- Correctness constraints: Preserve signed vertex offsets, index offsets, exact std140 chunk-data layout, region-specific frustum bounds, task payload indexing, and resource lifetime until the referencing submission completes. Never use a zero or transient-ring device address.
+- Compatibility risks: The mesh path is now gated on Vulkan buffer-device-address support and valid arena-backed addresses. Unsupported chunk-block layouts, absent BDA, or transient storage must remain on the indexed fallback. Mesh/task shader support remains independently required.
+- Implementation commit: Latest source commit at time of entry: `4bbfa259`.
+- Benchmark scenarios and repetitions: Not run; no in-game hardware benchmark available during implementation.
+- Before/after distributions: None.
+- Regressions: Not yet assessed.
+- Validation evidence: CI runs for this change are blocked during Gradle project configuration because JitPack cannot resolve the optional `vanta-api` compile-only artifact. This occurs before Java compilation and does not validate the shader changes. Shader compilation and live rendering remain unverified.
+- Rollback condition: Revert the address-based path if shader compilation, validation-layer checks, or visual comparison reveals incorrect record layout, chunk-data access, culling, or geometry. Keep indexed fallback available throughout.
+- Decision and rationale: Keep as an unaccepted implementation prerequisite pending successful build, shader compilation, runtime validation, and controlled benchmarking.
