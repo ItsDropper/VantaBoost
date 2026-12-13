@@ -269,7 +269,9 @@ final class VkCommandEncoderImpl implements CommandEncoder {
 			fillDescriptors(program.bindings);
 			vkCmdPushDescriptorSetWithTemplateKHR(commands, program.template, program.layout, 0, descriptors);
 		}
+		VkGpuQueryImpl profile = stream.beginGpuProfile(1);
 		vkCmdDispatch(commands, Math.max(1, x), Math.max(1, y), Math.max(1, z));
+		stream.endGpuProfile(profile, 1);
 		stream.barrier(VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT, VK_ACCESS_2_MEMORY_WRITE_BIT, VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT,
 				VK_ACCESS_2_MEMORY_READ_BIT | VK_ACCESS_2_MEMORY_WRITE_BIT);
 	}
