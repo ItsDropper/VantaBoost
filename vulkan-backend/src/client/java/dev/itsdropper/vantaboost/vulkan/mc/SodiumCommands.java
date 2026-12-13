@@ -142,6 +142,12 @@ final class SodiumCommands implements CommandList {
 		return storage.ring != 0 ? storage.ringOffset : storage.allocation == null ? 0 : storage.allocation.offset;
 	}
 
+	/** Stable GPU address for arena-backed storage; transient upload-ring slices are deliberately excluded. */
+	long deviceAddress(Storage storage) {
+		return storage == null || storage.ring != 0 || storage.allocation == null
+				? 0 : storage.allocation.deviceAddress(stream.core);
+	}
+
 	private void allocate(Storage storage, long size) {
 		release(storage);
 		storage.allocation = arena.allocate(size);
