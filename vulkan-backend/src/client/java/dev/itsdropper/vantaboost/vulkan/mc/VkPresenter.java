@@ -63,6 +63,7 @@ final class VkPresenter {
 	private int statIdleWaits;
 	private int statFenceWaits;
 	private int statAcquires;
+	private final long[] endFrameHistogram = new long[32];
 
 	VkPresenter(VkCore core, VkStream stream, VkTimerPool timers) {
 		this.timers = timers;
@@ -305,10 +306,11 @@ final class VkPresenter {
 			long elapsed = System.nanoTime() - cpuStart;
 			statEndFrameNanos += elapsed;
 			statEndFrameMaxNanos = Math.max(statEndFrameMaxNanos, elapsed);
+			endFrameHistogram[histogramBucket(elapsed)]++;
 			if (++statFrames == 2000) {
 				org.slf4j.LoggerFactory.getLogger("vantaboost-vulkan").info(
-						"present CPU per endFrame: avg {} ms, max {} ms; idle waits: {} avg {} ms, max {} ms; frame-fence waits: {} avg {} ms, max {} ms; acquire: {} avg {} ms, max {} ms",
-						statEndFrameNanos / 2_000_000.0, statEndFrameMaxNanos / 1e6,
+						"present CPU per endFrame: avg {} ms, p95 <= {} ms, p99 <= {} ms, max {} ms; idle waits: {} avg {} ms, max {} ms; frame-fence waits: {} avg {} ms, max {} ms; synchronous acquire: {} avg {} ms, max {} ms",
+						statEndFrameNanos / 2_000_000.0, histogramPercentile(0.95) / 1000.0, histogramPercentile(0.99) / 1000.0, statEndFrameMaxNanos / 1e6,
 						statIdleWaits, statIdleWaitNanos / 1e6 / Math.max(1, statIdleWaits), statIdleWaitMaxNanos / 1e6,
 						statFenceWaits, statFenceWaitNanos / 1e6 / Math.max(1, statFenceWaits), statFenceWaitMaxNanos / 1e6,
 						statAcquires, statAcquireNanos / 1e6 / Math.max(1, statAcquires), statAcquireMaxNanos / 1e6);
@@ -316,8 +318,27 @@ final class VkPresenter {
 				statEndFrameNanos = statEndFrameMaxNanos = statIdleWaitNanos = statIdleWaitMaxNanos = 0;
 				statFenceWaitNanos = statFenceWaitMaxNanos = statAcquireNanos = statAcquireMaxNanos = 0;
 				statIdleWaits = statFenceWaits = statAcquires = 0;
+				java.util.Arrays.fill(endFrameHistogram, 0);
 			}
 		}
+	}
+
+	private static int histogramBucket(long nanos) {
+		long micros = Math.max(1, nanos / 1_000);
+		return Math.min(31, 63 - Long.numberOfLeadingZeros(micros));
+	}
+
+	/** Upper-bound estimate in microseconds for the requested percentile of endFrame CPU time. */
+	private long histogramPercentile(double percentile) {
+		long target = (long) Math.ceil(statFrames * percentile);
+		long seen = 0;
+		for (int i = 0; i < endFrameHistogram.length; i++) {
+			seen += endFrameHistogram[i];
+			if (seen >= target) {
+				return 1L << (i + 1);
+			}
+		}
+		return 1L << endFrameHistogram.length;
 	}
 
 	/** The image the thread already fetched, or one fetched now (first frame, or after recreating). */
