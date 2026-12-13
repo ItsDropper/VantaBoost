@@ -1,0 +1,28 @@
+package dev.itsdropper.vantaboost.vulkan;
+
+import net.fabricmc.api.ClientModInitializer;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+
+/** Initializes backend-local setup after Fabric has loaded the nested backend mod. */
+public final class VulkanBackendClient implements ClientModInitializer {
+    private static final Logger LOGGER = LoggerFactory.getLogger("vantaboost-vulkan");
+
+    @Override
+    public void onInitializeClient() {
+        try {
+            VulkanBackendPreflight.installIntoInstanceFolder();
+        } catch (RuntimeException error) {
+            LOGGER.error("Failed to copy the Vulkan backend into the instance .vantaboost folder", error);
+        }
+
+        if (!Boolean.getBoolean("vantaboost.vulkan.preflight")) return;
+        VulkanBackendPreflight.Result result = VulkanBackendPreflight.probe();
+        if (result.supported()) {
+            LOGGER.info("Vulkan preflight passed: {} (Vulkan {}). OpenGL remains active.",
+                    result.deviceName(), result.apiVersionString());
+        } else {
+            LOGGER.warn("Vulkan preflight rejected this system: {}", result.reason());
+        }
+    }
+}
