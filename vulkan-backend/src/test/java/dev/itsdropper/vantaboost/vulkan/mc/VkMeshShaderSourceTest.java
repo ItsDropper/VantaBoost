@@ -25,30 +25,32 @@ class VkMeshShaderSourceTest {
 
     @Test
     void compactDrawAbiUsesSeparateRegionRecords() {
-        assertEquals(16, VkMeshPipeline.DRAW_RECORD_BYTES);
+        assertEquals(12, VkMeshPipeline.DRAW_RECORD_BYTES);
         assertEquals(40, VkMeshPipeline.REGION_RECORD_BYTES);
-        assertEquals(8, VkMeshPipeline.REGION_BATCH_RECORD_BYTES);
+        assertEquals(16, VkMeshPipeline.REGION_GROUP_RECORD_BYTES);
 
         String task = VkMeshPipeline.taskShaderSource();
         assertTrue(task.contains("binding = 6, std430) readonly buffer DrawData"));
         assertTrue(task.contains("binding = 7, std430) readonly buffer RegionData"));
-        assertTrue(task.contains("binding = 8, std430) readonly buffer RegionBatchData"));
-        assertTrue(task.contains("regionBatchCommands[firstCommand.regionIndex]"));
+        assertTrue(task.contains("binding = 8, std430) readonly buffer RegionGroupData"));
+        assertTrue(task.contains("regionGroups[gl_WorkGroupID.x]"));
+        assertTrue(task.contains("veloPayload.regionIndex = veloRegionIndex"));
         assertTrue(task.contains("binding = 8, std430) readonly buffer RegionBatchData"));
         assertTrue(task.contains("regionBatchCommands[firstCommand.regionIndex]"));
         assertTrue(task.contains("veloRegionVisible"));
         assertTrue(task.contains("regionUpper = vec3(firstRegion.regionX + 130.0, firstRegion.regionY + 66.0, firstRegion.regionZ + 130.0)"));
-        assertTrue(task.contains("batchRegion.regionIndex == veloRegionIndex"));
+        assertTrue(task.contains("lane < veloDrawCount"));
 
         assertTrue(task.contains("regionCommands[command.regionIndex]"));
     }
 
     @Test
-    void terrainDrawGroupsStartAtRegionBoundaries() {
-        assertEquals(0, SodiumTerrain.alignedMeshEntries(0));
-        assertEquals(32, SodiumTerrain.alignedMeshEntries(1));
-        assertEquals(32, SodiumTerrain.alignedMeshEntries(32));
-        assertEquals(64, SodiumTerrain.alignedMeshEntries(33));
+    void regionDrawsExpandIntoOnlyRequiredTaskGroups() {
+        assertEquals(0, SodiumTerrain.taskGroupCount(0));
+        assertEquals(1, SodiumTerrain.taskGroupCount(1));
+        assertEquals(1, SodiumTerrain.taskGroupCount(32));
+        assertEquals(2, SodiumTerrain.taskGroupCount(33));
+        assertEquals(3, SodiumTerrain.taskGroupCount(65));
     }
 
     @Test
