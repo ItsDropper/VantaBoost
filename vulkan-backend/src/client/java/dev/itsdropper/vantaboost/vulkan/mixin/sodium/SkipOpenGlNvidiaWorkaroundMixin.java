@@ -14,7 +14,7 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 @Mixin(targets = "net.caffeinemc.mods.sodium.client.compatibility.workarounds.nvidia.NvidiaWorkarounds", remap = false)
 public abstract class SkipOpenGlNvidiaWorkaroundMixin {
     @Inject(method = "applyContextChanges", at = @At("HEAD"), cancellable = true, remap = false)
-    private static void vantaboost$skipOpenGlContextWorkaround(Object context, CallbackInfo ci) {
+    private static void vantaboost$skipOpenGlContextWorkaround(CallbackInfo ci) {
         if (VkBoot.device() != null) {
             ci.cancel();
         }
