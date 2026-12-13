@@ -725,20 +725,11 @@ public final class SodiumTerrain {
 				indices, indexOffset, indexStorage.size, indexAddress,
 				chunkBuffer, chunkOffset, chunkSize, chunkAddress);
 
-		// Keep the conventional indexed command list for the fallback renderer.
+		// The fallback uses Sodium's indexed indirect format; the mesh path needs only its compact draw table.
 		int shift = Integer.numberOfTrailingZeros(indexType.getStride());
-		VkStream.Slice indirect = stream.allocateForGpu((long) count * 20);
-		long out = indirect.address;
 		long elementCounts = batch.pElementCount;
 		long elementPointers = batch.pElementPointer;
 		long baseVertices = batch.pBaseVertex;
-		for (int i = 0; i < count; i++) {
-			MemoryUtil.memPutLong(out, MemoryUtil.memGetInt(elementCounts + (long) i * 4) & 0xFFFFFFFFL | 1L << 32);
-			MemoryUtil.memPutLong(out + 8, MemoryUtil.memGetAddress(elementPointers + (long) i * 8) >>> shift & 0xFFFFFFFFL
-					| (long) MemoryUtil.memGetInt(baseVertices + (long) i * 4) << 32);
-			MemoryUtil.memPutInt(out + 16, 0);
-			out += 20;
-		}
 		if (!shadowPass && packOverride == null && terrain.drawPack == null && extra == null
 				&& VantaBoostSettings.gpuMeshPath() && device.core.meshShader && device.core.taskShader
 				&& device.core.bufferDeviceAddress && vertexAddress != 0 && indexAddress != 0 && chunkAddress != 0
@@ -796,6 +787,16 @@ public final class SodiumTerrain {
 					return;
 				}
 			}
+		}
+		// Build the indexed command list lazily: a successful GPU-driven draw must not pay for fallback work.
+		VkStream.Slice indirect = stream.allocateForGpu((long) count * 20);
+		long out = indirect.address;
+		for (int i = 0; i < count; i++) {
+			MemoryUtil.memPutLong(out, MemoryUtil.memGetInt(elementCounts + (long) i * 4) & 0xFFFFFFFFL | 1L << 32);
+			MemoryUtil.memPutLong(out + 8, MemoryUtil.memGetAddress(elementPointers + (long) i * 8) >>> shift & 0xFFFFFFFFL
+					| (long) MemoryUtil.memGetInt(baseVertices + (long) i * 4) << 32);
+			MemoryUtil.memPutInt(out + 16, 0);
+			out += 20;
 		}
 		flushMeshBatch();
 		if (pipeline != boundPipeline) {
