@@ -310,23 +310,27 @@ final class VkMeshPipeline implements AutoCloseable {
 			Matrix4fc projection, Matrix4fc modelView, float regionX, float regionY, float regionZ, int currentTime,
 			int drawCount) {
 		try (MemoryStack stack = stackPush()) {
-			VkDescriptorBufferInfo.Buffer buffers = VkDescriptorBufferInfo.calloc(5, stack);
-			buffers.get(0).buffer(globalsBuffer).offset(globalsOffset).range(globalsRange);
-			buffers.get(1).buffer(chunkBuffer).offset(chunkOffset).range(chunkRange);
-			buffers.get(2).buffer(vertexBuffer).offset(vertexOffset).range(vertexRange);
-			buffers.get(3).buffer(indexBuffer).offset(indexOffset).range(indexRange);
-			buffers.get(4).buffer(drawBuffer).offset(drawOffset).range(drawRange);
-			VkDescriptorImageInfo.Buffer images = VkDescriptorImageInfo.calloc(2, stack);
-			images.get(0).sampler(blocks.sampler().handle).imageView(blocks.view().sampled).imageLayout(VK_IMAGE_LAYOUT_GENERAL);
-			images.get(1).sampler(light.sampler().handle).imageView(light.view().sampled).imageLayout(VK_IMAGE_LAYOUT_GENERAL);
+			VkDescriptorBufferInfo.Buffer[] buffers = new VkDescriptorBufferInfo.Buffer[5];
+			long[] handles = {globalsBuffer, chunkBuffer, vertexBuffer, indexBuffer, drawBuffer};
+			long[] offsets = {globalsOffset, chunkOffset, vertexOffset, indexOffset, drawOffset};
+			long[] ranges = {globalsRange, chunkRange, vertexRange, indexRange, drawRange};
+			for (int i = 0; i < buffers.length; i++) {
+				buffers[i] = VkDescriptorBufferInfo.calloc(1, stack);
+				buffers[i].get(0).buffer(handles[i]).offset(offsets[i]).range(ranges[i]);
+			}
+			VkDescriptorImageInfo.Buffer[] images = new VkDescriptorImageInfo.Buffer[2];
+			images[0] = VkDescriptorImageInfo.calloc(1, stack);
+			images[0].get(0).sampler(blocks.sampler().handle).imageView(blocks.view().sampled).imageLayout(VK_IMAGE_LAYOUT_GENERAL);
+			images[1] = VkDescriptorImageInfo.calloc(1, stack);
+			images[1].get(0).sampler(light.sampler().handle).imageView(light.view().sampled).imageLayout(VK_IMAGE_LAYOUT_GENERAL);
 			VkWriteDescriptorSet.Buffer writes = VkWriteDescriptorSet.calloc(7, stack);
-			writes.get(0).sType$Default().dstBinding(0).descriptorType(VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER).descriptorCount(1).pBufferInfo(buffers.get(0));
-			writes.get(1).sType$Default().dstBinding(1).descriptorType(VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER).descriptorCount(1).pBufferInfo(buffers.get(1));
-			writes.get(2).sType$Default().dstBinding(2).descriptorType(VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER).descriptorCount(1).pImageInfo(images.get(0));
-			writes.get(3).sType$Default().dstBinding(3).descriptorType(VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER).descriptorCount(1).pImageInfo(images.get(1));
+			writes.get(0).sType$Default().dstBinding(0).descriptorType(VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER).descriptorCount(1).pBufferInfo(buffers[0]);
+			writes.get(1).sType$Default().dstBinding(1).descriptorType(VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER).descriptorCount(1).pBufferInfo(buffers[1]);
+			writes.get(2).sType$Default().dstBinding(2).descriptorType(VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER).descriptorCount(1).pImageInfo(images[0]);
+			writes.get(3).sType$Default().dstBinding(3).descriptorType(VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER).descriptorCount(1).pImageInfo(images[1]);
 			for (int i = 4; i < 7; i++) {
 				writes.get(i).sType$Default().dstBinding(i).descriptorType(VK_DESCRIPTOR_TYPE_STORAGE_BUFFER).descriptorCount(1)
-						.pBufferInfo(buffers.get(i - 2));
+						.pBufferInfo(buffers[i - 2]);
 			}
 			vkCmdPushDescriptorSetKHR(commands, VK_PIPELINE_BIND_POINT_GRAPHICS, layout, 0, writes);
 
