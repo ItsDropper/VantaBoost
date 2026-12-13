@@ -18,6 +18,9 @@
   "entrypoints": {
     "main": [
       "dev.itsdropper.vantaboost.VantaBoost"
+    ],
+    "client": [
+      "dev.itsdropper.vantaboost.VantaBoostClient"
     ]
   },
   "depends": {
