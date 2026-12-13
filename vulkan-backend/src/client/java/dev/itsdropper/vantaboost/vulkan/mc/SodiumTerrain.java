@@ -317,14 +317,104 @@ public final class SodiumTerrain {
 	private long globalsOffset;
 	private long globalsSubmission;
 	private Terrain globalsOwner;
+
+	/** One compatible pass-level mesh dispatch assembled from the per-region draw tables. */
+	private static final class PendingMeshDraw {
+		final VkCommandBuffer commands;
+		final VkMeshPipeline pipeline;
+		final long globalsBuffer, globalsOffset, globalsRange;
+		final VkRenderPassImpl.Texture blocks, light;
+		final Matrix4f projection, modelView;
+		final VkGpuTextureView color, depth;
+		final long sourceAddress;
+		final long bytes;
+		final int count;
+
+		PendingMeshDraw(VkCommandBuffer commands, VkMeshPipeline pipeline, long globalsBuffer, long globalsOffset,
+				long globalsRange, VkRenderPassImpl.Texture blocks, VkRenderPassImpl.Texture light,
+				Matrix4fc projection, Matrix4fc modelView, VkGpuTextureView color, VkGpuTextureView depth,
+				long sourceAddress, long bytes, int count) {
+			this.commands = commands;
+			this.pipeline = pipeline;
+			this.globalsBuffer = globalsBuffer;
+			this.globalsOffset = globalsOffset;
+			this.globalsRange = globalsRange;
+			this.blocks = blocks;
+			this.light = light;
+			this.projection = new Matrix4f(projection);
+			this.modelView = new Matrix4f(modelView);
+			this.color = color;
+			this.depth = depth;
+			this.sourceAddress = sourceAddress;
+			this.bytes = bytes;
+			this.count = count;
+		}
+	}
+
+	private final List<PendingMeshDraw> pendingMeshDraws = new ArrayList<>();
+	private long pendingMeshBytes;
+	private int pendingMeshCount;
 	private final long descriptors = MemoryUtil.nmemCalloc(16, VkPipelines.DESCRIPTOR_STRIDE);
 
 	SodiumTerrain(VkGpuDevice device) {
 		this.device = device;
 	}
 
+
+	/** Flushes compatible region tables as one GPU task/mesh dispatch. Render-thread only. */
+	public void flushMeshBatch() {
+		if (pendingMeshDraws.isEmpty()) return;
+		PendingMeshDraw first = pendingMeshDraws.get(0);
+		VkStream.Slice aggregate = device.stream.allocateForGpu(pendingMeshBytes);
+		long destination = aggregate.address;
+		for (PendingMeshDraw draw : pendingMeshDraws) {
+			MemoryUtil.memCopy(draw.sourceAddress, destination, draw.bytes);
+			destination += draw.bytes;
+		}
+		first.pipeline.draw(first.commands,
+				first.globalsBuffer, first.globalsOffset, first.globalsRange,
+				first.blocks, first.light,
+				aggregate.buffer, aggregate.offset, pendingMeshBytes,
+				first.projection, first.modelView, pendingMeshCount);
+		device.stream.statDraws -= pendingMeshDraws.size() - 1;
+		pendingMeshDraws.clear();
+		pendingMeshBytes = 0;
+		pendingMeshCount = 0;
+		boundPipeline = 0;
+	}
+
+	private void flushMeshBatchUnlessTarget(VkGpuTextureView color, VkGpuTextureView depth) {
+		if (pendingMeshDraws.isEmpty()) return;
+		PendingMeshDraw first = pendingMeshDraws.get(0);
+		if (first.color != color || first.depth != depth) flushMeshBatch();
+	}
+
+	private void queueMeshDraw(VkCommandBuffer commands, VkMeshPipeline pipeline,
+			long globalsBuffer, long globalsOffset, long globalsRange,
+			VkRenderPassImpl.Texture blocks, VkRenderPassImpl.Texture light,
+			long sourceAddress, long bytes, Matrix4fc projection, Matrix4fc modelView,
+			VkGpuTextureView color, VkGpuTextureView depth, int count) {
+		long maxStorage = device.core.limits.maxStorageBufferRange() & 0xFFFFFFFFL;
+		PendingMeshDraw first = pendingMeshDraws.isEmpty() ? null : pendingMeshDraws.get(0);
+		boolean compatible = first != null
+				&& first.commands == commands && first.pipeline == pipeline
+				&& first.globalsBuffer == globalsBuffer && first.globalsOffset == globalsOffset
+				&& first.globalsRange == globalsRange && first.blocks == blocks && first.light == light
+				&& first.color == color && first.depth == depth
+				&& first.projection.equals(projection) && first.modelView.equals(modelView)
+				&& pendingMeshBytes + bytes <= maxStorage;
+		if (!compatible && first != null) {
+			flushMeshBatch();
+		}
+		pendingMeshDraws.add(new PendingMeshDraw(commands, pipeline, globalsBuffer, globalsOffset, globalsRange,
+				blocks, light, projection, modelView, color, depth, sourceAddress, bytes, count));
+		pendingMeshBytes += bytes;
+		pendingMeshCount += count;
+	}
+
 	/** The program for a terrain pass; it becomes the one the next draws use. */
 	public GlProgram<ChunkShaderInterface> program(TerrainRenderPass pass, ChunkVertexType vertexType) {
+		flushMeshBatch();
 		Program program = programs.get(pass);
 		if (program == null) {
 			program = new Program(compile(pass, vertexType));
@@ -517,6 +607,7 @@ public final class SodiumTerrain {
 			packOverride = null;
 			colorKey = color.texture().image.format();
 		}
+		flushMeshBatchUnlessTarget(color, depth);
 		VkCommandBuffer commands = stream.beginRendering(color, extra, depth, false, 0, false, 1f);
 		stream.statDraws++;
 		if (epoch != stream.epoch || stream.boundBy != this) {
@@ -697,16 +788,15 @@ public final class SodiumTerrain {
 					terrain.meshFailed = false;
 				}
 				if (terrain.meshPipeline != null) {
-					terrain.meshPipeline.draw(commands,
+					queueMeshDraw(commands, terrain.meshPipeline,
 							globalsBuffer, globalsOffset, terrain.data.capacity(),
-							terrain.blocks, terrain.light,
-							drawTable.buffer, drawTable.offset, drawRange,
-							terrain.projectionMatrix, terrain.modelViewMatrix, count);
-					boundPipeline = 0;
+							terrain.blocks, terrain.light, drawTable.address, drawRange,
+							terrain.projectionMatrix, terrain.modelViewMatrix, color, depth, count);
 					return;
 				}
 			}
 		}
+		flushMeshBatch();
 		if (device.core.multiDrawIndirect) {
 			vkCmdDrawIndexedIndirect(commands, indirect.buffer, indirect.offset, count, 20);
 		} else {
