@@ -88,7 +88,7 @@ final class VkMeshPipeline implements AutoCloseable {
 				veloDrawIndices[lane] = visible ? drawIndex : 0xffffffffu;
 				if (meshGroups > 0u) atomicMax(veloMaxMeshGroups, meshGroups);
 				barrier();
-				if (lane == 0u) EmitMeshTasksEXT(32u * veloMaxMeshGroups, 1u, 1u);
+				EmitMeshTasksEXT(32u * veloMaxMeshGroups, 1u, 1u);
 			}
 			""";
 	}
