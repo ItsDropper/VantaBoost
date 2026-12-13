@@ -127,6 +127,16 @@ public final class VkGpuDevice implements GpuDevice {
 		return core.deviceName;
 	}
 
+	/** True when VK_EXT_mesh_shader is enabled on this device. */
+	public boolean supportsMeshShaders() {
+		return core.meshShader;
+	}
+
+	/** Task shaders are optional; mesh shaders can be dispatched without them. */
+	public boolean supportsTaskShaders() {
+		return core.taskShader;
+	}
+
 	// ---------------------------------------------------------------- GpuDevice
 
 	/** Not part of Blaze3D's interface: Essential's text needs it. */
@@ -358,7 +368,12 @@ public final class VkGpuDevice implements GpuDevice {
 
 	@Override
 	public List<String> getEnabledExtensions() {
-		return List.of("VK_KHR_swapchain", "VK_KHR_push_descriptor", "dynamicRendering", "timelineSemaphore");
+		java.util.ArrayList<String> extensions = new java.util.ArrayList<>(List.of(
+				"VK_KHR_swapchain", "VK_KHR_push_descriptor", "dynamicRendering", "timelineSemaphore"));
+		if (core.meshShader) {
+			extensions.add("VK_EXT_mesh_shader");
+		}
+		return List.copyOf(extensions);
 	}
 
 	@Override
