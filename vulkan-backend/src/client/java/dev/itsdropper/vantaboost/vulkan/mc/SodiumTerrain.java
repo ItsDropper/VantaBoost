@@ -345,6 +345,7 @@ public final class SodiumTerrain {
 	/** Flushes compatible region tables as one GPU task/mesh dispatch. Render-thread only. */
 	public void flushMeshBatch() {
 		if (pendingEntries == 0) return;
+		long profileStart = VkStream.STATS ? System.nanoTime() : 0;
 		VkStream.Slice aggregate = device.stream.allocateForGpu(pendingMeshBytes);
 		MemoryUtil.memCopy(pendingStagingAddress, aggregate.address, pendingMeshBytes);
 		long drawBuffer = aggregate.buffer;
@@ -367,6 +368,9 @@ public final class SodiumTerrain {
 		pendingBlocks = pendingLight = null;
 		pendingColor = pendingDepth = null;
 		boundPipeline = 0;
+		if (profileStart != 0) {
+			device.stream.recordMeshFlush(System.nanoTime() - profileStart);
+		}
 	}
 
 	private void flushMeshBatchUnlessTarget(VkGpuTextureView color, VkGpuTextureView depth) {
@@ -597,6 +601,18 @@ public final class SodiumTerrain {
 	}
 
 	void draw(SodiumCommands commandList, SodiumTessellation tessellation, MultiDrawBatch batch, GlIndexType indexType) {
+		long profileStart = VkStream.STATS ? System.nanoTime() : 0;
+		try {
+			drawInternal(commandList, tessellation, batch, indexType);
+		} finally {
+			if (profileStart != 0) {
+				device.stream.recordTerrainDraw(System.nanoTime() - profileStart);
+			}
+		}
+	}
+
+	private void drawInternal(SodiumCommands commandList, SodiumTessellation tessellation, MultiDrawBatch batch,
+			GlIndexType indexType) {
 		Terrain terrain = active;
 		int count = batch.size;
 		if (terrain == null || tessellation == null || count <= 0 || !terrain.pipeline.valid) {
