@@ -584,3 +584,24 @@ A genuine in-tree Vulkan backend is not a small mixin optimization. It requires 
 - Validation evidence: CI runs for this change are blocked during Gradle project configuration because JitPack cannot resolve the optional `vanta-api` compile-only artifact. This occurs before Java compilation and does not validate the shader changes. Shader compilation and live rendering remain unverified.
 - Rollback condition: Revert the address-based path if shader compilation, validation-layer checks, or visual comparison reveals incorrect record layout, chunk-data access, culling, or geometry. Keep indexed fallback available throughout.
 - Decision and rationale: Keep as an unaccepted implementation prerequisite pending successful build, shader compilation, runtime validation, and controlled benchmarking.
+
+### [VB-R25] Batch compatible Sodium regions into one GPU mesh dispatch
+
+- Status: Implemented — awaiting Vulkan runtime and hardware benchmark validation
+- Target Minecraft version: 1.21.11
+- Subsystem: Sodium terrain GPU-driven mesh/task submission
+- Relevant source paths: `vulkan-backend/src/client/java/dev/itsdropper/vantaboost/vulkan/mc/SodiumTerrain.java`, `VkMeshPipeline.java`, and `vulkan-backend/src/client/java/dev/itsdropper/vantaboost/vulkan/mixin/sodium/ShaderChunkRendererMixin.java`
+- Profile artifact and commit: No target-hardware profile exists yet. Implementation commits: [a26800d](https://github.com/ItsDropper/VantaBoost/commit/a26800da98a91f7da948b5e71d48eb8d9d3416e1), [be27a59](https://github.com/ItsDropper/VantaBoost/commit/be27a591f4c96435563ec384aa6622889759478e), [29a57ff](https://github.com/ItsDropper/VantaBoost/commit/29a57ff1e2e20072127b8fc2a74b25f29bca9bb1), and [543a673](https://github.com/ItsDropper/VantaBoost/commit/543a67383f7d1271e0b4e99fc3181802af9c2905).
+- Measured baseline cost: Not measured.
+- Root cause: The mesh path previously pushed one draw-table descriptor and issued one task/mesh dispatch for each Sodium region. It also built the indexed-indirect fallback command buffer before knowing whether the mesh path would handle the draw.
+- Hypothesis: Compatible region records can share one contiguous storage-buffer table because each 64-byte record already carries the region-specific vertex, index, chunk-data addresses, region offset, and current time. One pass-level dispatch should reduce mesh-path dispatch and descriptor-update count; lazy fallback construction should avoid unused per-region indirect uploads.
+- Proposed mechanism: Queue compatible region table pointers and immutable draw metadata during the pass; copy them into one aggregate GPU-visible table and dispatch once at pass end. Flush on target changes, incompatible pipeline/global/texture/matrix state, storage-range limits, or indexed fallback. Construct the conventional indexed command list only when fallback is actually used.
+- Expected metrics: Fewer task/mesh dispatches and mesh draw-table descriptor updates per terrain pass; fewer transient indirect-buffer writes on the mesh path. No FPS gain is claimed until measured.
+- Correctness constraints: Preserve region record order, keep source ring allocations alive through the aggregate copy, flush before render-target transitions and fallback draws, rebind the indexed pipeline after a mesh flush, and cap the aggregate table at maxStorageBufferRange.
+- Compatibility risks: Vulkan task/mesh shader runtime behavior and state transitions still require validation on supported hardware. Shader-pack and shadow paths remain excluded from this mesh batching path.
+- Benchmark scenarios and repetitions: Pending target hardware. Compare identical dense-terrain/forest scenes with the GPU mesh path enabled and disabled; collect average FPS, p50/p95/p99 frame times, CPU render-thread time, dispatch counts, and GPU time over repeated warm runs.
+- Before/after distributions: None.
+- Regressions: None known; CI for the final commit is pending.
+- Validation evidence: Earlier shader-compilation test and client smoke checks passed on commit [d70b16b](https://github.com/ItsDropper/VantaBoost/commit/d70b16bbd52c4821049e1651731e9cbd3860a0b7). The pass-level batching commits have a new CI run in progress; this is not runtime rendering validation.
+- Rollback condition: Revert the batching path if visual output differs, validation-layer errors occur, or repeated target-hardware runs show no meaningful reduction in render-thread/dispatch cost or show frame-time regressions.
+- Decision and rationale: Keep as an experimental implementation pending build, runtime, and benchmark evidence.
