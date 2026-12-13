@@ -157,6 +157,10 @@ tasks.matching { it.name == "runClient" }.configureEach {
                 "-Dvantaboost.profileParticleExtraction=true"
     }
 
+    if (providers.gradleProperty("vantaboostVulkanStats").map { it.toBoolean() }.getOrElse(false)) {
+        jvmArgs "-Dvantaboost.vulkan.stats=true"
+    }
+
     if (providers.gradleProperty("vantaboostGpuTime").map { it.toBoolean() }.getOrElse(false)) {
         jvmArgs "-Dvantaboost.profileGpuTime=true"
     }
