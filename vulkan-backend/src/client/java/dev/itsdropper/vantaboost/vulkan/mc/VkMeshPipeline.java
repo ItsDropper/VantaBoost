@@ -217,7 +217,7 @@ final class VkMeshPipeline implements AutoCloseable {
 		StringBuilder declaration = new StringBuilder("layout(buffer_reference, std140, buffer_reference_align = 16) readonly buffer ChunkDataRef {")
 				.append(members).append("};\n");
 		StringBuilder macros = new StringBuilder();
-		Pattern memberPattern = Pattern.compile("\\b(?:float|int|uint|bool|vec[234]|ivec[234]|uvec[234]|mat[234])\\s+(\\w+)\\s*;");
+		Pattern memberPattern = Pattern.compile("\\b(?:float|int|uint|bool|vec[234]|ivec[234]|uvec[234]|mat[234])\\s+(\\w+)\\s*(?:\\[[^]]*\\])?\\s*;");
 		java.util.regex.Matcher member = memberPattern.matcher(members);
 		while (member.find()) {
 			String name = member.group(1);
@@ -228,7 +228,7 @@ final class VkMeshPipeline implements AutoCloseable {
 						"chunkData." + name);
 			}
 		}
-		return new ChunkReference(block.replaceFirst(""), declaration.toString(), macros.toString());
+		return new ChunkReference(blockPattern.matcher(source).replaceFirst(""), declaration.toString(), macros.toString());
 	}
 	static String fragmentShaderSource(String fragmentSource, String block) {
 		return declare(fragmentSource, block)
