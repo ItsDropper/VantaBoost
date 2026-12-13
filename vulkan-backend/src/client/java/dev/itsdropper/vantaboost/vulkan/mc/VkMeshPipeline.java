@@ -69,10 +69,16 @@ final class VkMeshPipeline implements AutoCloseable {
 			layout(push_constant) uniform VeloPush { vec4 cullPlanes[6]; };
 			taskPayloadSharedEXT uint veloDrawIndices[32];
 			shared uint veloMaxMeshGroups;
+			shared uint veloVisibleCount;
 			void main() {
 				uint lane = gl_LocalInvocationIndex;
 				uint drawIndex = gl_WorkGroupID.x * 32u + lane;
-				if (lane == 0u) veloMaxMeshGroups = 0u;
+				if (lane == 0u) {
+					veloMaxMeshGroups = 0u;
+					veloVisibleCount = 0u;
+				}
+				barrier();
+
 				bool visible = drawIndex < uint(drawCommands.length());
 				DrawCommand command;
 				if (visible) {
@@ -96,11 +102,18 @@ final class VkMeshPipeline implements AutoCloseable {
 						}
 					}
 				}
-				uint meshGroups = visible ? (command.indexCount + 251u) / 252u : 0u;
-				veloDrawIndices[lane] = visible ? drawIndex : 0xffffffffu;
-				if (meshGroups > 0u) atomicMax(veloMaxMeshGroups, meshGroups);
+
+				if (visible) {
+					uint compactSlot = atomicAdd(veloVisibleCount, 1u);
+					veloDrawIndices[compactSlot] = drawIndex;
+					uint meshGroups = (command.indexCount + 251u) / 252u;
+					atomicMax(veloMaxMeshGroups, meshGroups);
+				}
 				barrier();
-				EmitMeshTasksEXT(32u * veloMaxMeshGroups, 1u, 1u);
+
+				// Compact visible sections before mesh dispatch. Fully/mostly occluded regions
+				// no longer launch empty mesh workgroups for the rejected lanes.
+				EmitMeshTasksEXT(veloVisibleCount * veloMaxMeshGroups, 1u, 1u);
 			}
 			""";
 	}
