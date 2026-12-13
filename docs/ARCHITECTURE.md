@@ -135,6 +135,14 @@ The block-entity prototype is client-only and independent of Vanta Client.
 
 An opt-in profiler measures the total `ParticleEngine.extract` interval, `QuadParticleGroup.extractRenderState` time, quad-particle frustum candidate counts, and the original vanilla frustum decisions. Enable with `-Dvantaboost.profileParticleExtraction=true`. The profiler returns each visibility result unchanged; it is instrumentation, not a particle-culling optimization. It adds timing calls at extraction boundaries and a counter call at the per-particle frustum expression, so disable it for final frame-time comparisons. Sodium-aware particle section culling remains a proposed optimization until particle bounds and a particle-heavy baseline are validated.
 
+## Address-based Sodium terrain draw records
+
+The experimental GPU mesh path now uses a fixed 64-byte std430 draw record rather than binding one region's vertex/index/chunk buffers as the shader's only geometry resources. Each record contains index count, first index, signed vertex offset, vertex/index/chunk-data device addresses, region offset, and current time. The task shader reads vertex/index data through buffer references for frustum classification; the mesh shader reads those resources and the per-draw std140 ChunkData block through buffer references while expanding vertices.
+
+The CPU still builds the ordinary indexed indirect command list, which remains the fallback. The address-based path is enabled only when mesh/task shaders and Vulkan buffer-device-address support are available and all three Sodium resources have stable arena-backed addresses. Unsupported chunk-data layouts, missing addresses, or transient ring allocations fail back to indexed rendering.
+
+This change does **not** yet combine multiple Sodium regions into one dispatch. The current call site still submits one mesh-task dispatch per region; the new record format removes the shader's single-region resource assumption so a later frame-local scheduler can collect compatible draws across regions. No FPS improvement is claimed. Build, shader compilation, visual correctness, and hardware profiling remain required before acceptance.
+
 ## Initialization non-goals
 
 No speculative additional culling, caching, batching, pooling, or multithreading beyond the explicitly documented experimental entity- and block-entity-occlusion prototypes. No claimed FPS gains. No mandatory Vanta Client integration. No server-side component. No empty optimization registry or unused plugin framework.
