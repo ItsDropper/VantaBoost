@@ -16,7 +16,7 @@ import org.slf4j.LoggerFactory;
 import org.spongepowered.asm.mixin.extensibility.IMixinConfigPlugin;
 import org.spongepowered.asm.mixin.extensibility.IMixinInfo;
 
-/** Applies the backend only when explicitly selected and redirects remaining GL window/state calls. */
+/** Attempts Vulkan on every client launch and redirects GL window/state calls when preflight succeeds. */
 public final class VkMixinPlugin implements IMixinConfigPlugin {
     private static final Logger LOGGER = LoggerFactory.getLogger("vantaboost-vulkan");
     private static final String BOOT = "dev/itsdropper/vantaboost/vulkan/VkBoot";
@@ -26,7 +26,7 @@ public final class VkMixinPlugin implements IMixinConfigPlugin {
     private boolean enabled;
 
     @Override public void onLoad(String mixinPackage) {
-        enabled = Boolean.getBoolean("vantaboost.vulkan");
+        enabled = true;
         if (enabled && System.getProperty("org.lwjgl.system.stackSize") == null) {
             System.setProperty("org.lwjgl.system.stackSize", "512");
         }
