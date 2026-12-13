@@ -4,14 +4,23 @@
   "version": "0.1.0",
   "name": "VantaBoost Vulkan Backend",
   "description": "Experimental Vulkan renderer backend for VantaBoost on Minecraft 1.21.11.",
-  "authors": ["ItsDropper"],
+  "authors": [
+    "ItsDropper"
+  ],
   "license": "MIT",
   "environment": "client",
-  "mixins": ["vantaboost-vulkan.mixins.json"],
+  "mixins": [
+    "vantaboost-vulkan.mixins.json"
+  ],
   "depends": {
     "fabricloader": ">=0.18.1",
     "minecraft": "~1.21.11",
     "java": ">=21",
     "vantaboost": ">=0.1.0"
+  },
+  "entrypoints": {
+    "client": [
+      "dev.itsdropper.vantaboost.vulkan.VulkanBackendClient"
+    ]
   }
 }
