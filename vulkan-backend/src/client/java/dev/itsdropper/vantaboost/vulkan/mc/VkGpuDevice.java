@@ -341,6 +341,7 @@ public final class VkGpuDevice implements GpuDevice {
 
 	@Override
 	public void clearPipelineCache() {
+		if (terrain != null) terrain.flushMeshBatch();
 		stream.submit(0, 0);
 		vkDeviceWaitIdle(core.device);
 		if (terrain != null) {
@@ -353,6 +354,7 @@ public final class VkGpuDevice implements GpuDevice {
     /** Sodium's terrain programs are rebuilt on next use. */
     public void forgetTerrain() {
         if (terrain != null) {
+            terrain.flushMeshBatch();
             stream.submit(0, 0);
             vkDeviceWaitIdle(core.device);
             terrain.clear();
@@ -384,6 +386,7 @@ public final class VkGpuDevice implements GpuDevice {
 	@Override
 	public void close() {
 		VkBoot.closed();
+		if (terrain != null) terrain.flushMeshBatch();
 		stream.submit(0, 0);
 		vkDeviceWaitIdle(core.device);
 		if (terrain != null) {
