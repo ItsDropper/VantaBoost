@@ -371,8 +371,9 @@ public final class SodiumTerrain {
 		}
 	}
 
-	private static int alignedMeshEntries(int count) {
-		return (count + 31) & ~31;
+	static int alignedMeshEntries(int count) {
+		int groupSize = VkMeshPipeline.TASK_GROUP_SIZE;
+		return (count + groupSize - 1) & -groupSize;
 	}
 
 	private static long alignedMeshBytes(int count) {
