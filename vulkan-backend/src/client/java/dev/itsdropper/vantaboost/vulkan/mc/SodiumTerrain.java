@@ -651,7 +651,8 @@ public final class SodiumTerrain {
 				&& VantaBoostSettings.gpuMeshPath() && device.core.meshShader && device.core.taskShader
 				&& device.core.bufferDeviceAddress && vertexAddress != 0 && indexAddress != 0 && chunkAddress != 0
 				&& terrain.vertexStride == 20 && terrain.projectionSet && terrain.modelViewSet
-				&& terrain.meshTaskSource != null && chunkStorage != null && chunkStorage.size > 0) {
+				&& terrain.meshTaskSource != null && terrain.meshVertexSource != null
+				&& chunkStorage != null && chunkStorage.size > 0) {
 			long drawRange = (long) count * VkMeshPipeline.DRAW_RECORD_BYTES;
 			long maxStorage = device.core.limits.maxStorageBufferRange() & 0xFFFFFFFFL;
 			if (drawRange <= maxStorage && terrain.data.capacity() <= device.maxUniformRange) {
