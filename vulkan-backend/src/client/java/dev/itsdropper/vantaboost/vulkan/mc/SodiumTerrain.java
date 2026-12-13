@@ -329,6 +329,9 @@ public final class SodiumTerrain {
 	private VkGpuTextureView pendingColor, pendingDepth;
 	private long pendingStagingAddress;
 	private long pendingStagingCapacity;
+	private long pendingRegionStagingAddress;
+	private long pendingRegionStagingCapacity;
+	private long pendingRegionBytes;
 	private VkCore.Buffer regionTable;
 	private int regionTableCapacity;
 	private long regionTableBytes;
@@ -351,15 +354,19 @@ public final class SodiumTerrain {
 		MemoryUtil.memCopy(pendingStagingAddress, aggregate.address, pendingMeshBytes);
 		long drawBuffer = aggregate.buffer;
 		long drawOffset = aggregate.offset;
+		VkStream.Slice regionAggregate = device.stream.allocateForGpu(pendingRegionBytes);
+		MemoryUtil.memCopy(pendingRegionStagingAddress, regionAggregate.address, pendingRegionBytes);
 		pendingPipeline.draw(pendingCommands,
 				pendingGlobalsBuffer, pendingGlobalsOffset, pendingGlobalsRange,
 				pendingBlocks, pendingLight,
 				drawBuffer, drawOffset, pendingMeshBytes,
 				regionTable.handle(), 0, regionTableBytes,
+				regionAggregate.buffer, regionAggregate.offset, pendingRegionBytes,
 				pendingProjection, pendingModelView, pendingMeshCount);
 		device.stream.statDraws -= pendingEntries - 1;
 		pendingEntries = 0;
 		pendingMeshBytes = 0;
+		pendingRegionBytes = 0;
 		pendingMeshCount = 0;
 		pendingCommands = null;
 		pendingPipeline = null;
@@ -429,7 +436,7 @@ public final class SodiumTerrain {
 	private void queueMeshDraw(VkCommandBuffer commands, VkMeshPipeline pipeline,
 			long globalsBuffer, long globalsOffset, long globalsRange,
 			VkRenderPassImpl.Texture blocks, VkRenderPassImpl.Texture light,
-			long sourceAddress, long bytes, Matrix4fc projection, Matrix4fc modelView,
+			long sourceAddress, long bytes, int regionId, int currentTime, Matrix4fc projection, Matrix4fc modelView,
 			VkGpuTextureView color, VkGpuTextureView depth, int count) {
 		long maxStorage = device.core.limits.maxStorageBufferRange() & 0xFFFFFFFFL;
 		boolean compatible = pendingEntries != 0
@@ -438,7 +445,8 @@ public final class SodiumTerrain {
 				&& pendingGlobalsRange == globalsRange && pendingBlocks == blocks && pendingLight == light
 				&& pendingColor == color && pendingDepth == depth
 				&& pendingProjection.equals(projection) && pendingModelView.equals(modelView)
-				&& alignedMeshBytes(pendingMeshCount) + bytes <= maxStorage;
+				&& alignedMeshBytes(pendingMeshCount) + bytes <= maxStorage
+				&& pendingRegionBytes + VkMeshPipeline.REGION_BATCH_RECORD_BYTES <= maxStorage;
 		if (pendingEntries != 0 && !compatible) flushMeshBatch();
 
 		if (pendingEntries == 0) {
@@ -461,17 +469,33 @@ public final class SodiumTerrain {
 			long capacity = Math.max(required, Math.max(4096, pendingStagingCapacity << 1));
 			long resized = pendingStagingAddress == 0
 					? MemoryUtil.nmemAlloc(capacity)
-					: MemoryUtil.nmemRealloc(pendingStagingAddress, capacity);
+				: MemoryUtil.nmemRealloc(pendingStagingAddress, capacity);
 			if (resized == 0) throw new OutOfMemoryError("VantaBoost terrain batch staging allocation failed");
 			pendingStagingAddress = resized;
 			pendingStagingCapacity = capacity;
 		}
+		long requiredRegions = pendingRegionBytes + VkMeshPipeline.REGION_BATCH_RECORD_BYTES;
+		if (requiredRegions > pendingRegionStagingCapacity) {
+			long capacity = Math.max(requiredRegions, Math.max(4096, pendingRegionStagingCapacity << 1));
+			long resized = pendingRegionStagingAddress == 0
+					? MemoryUtil.nmemAlloc(capacity)
+				: MemoryUtil.nmemRealloc(pendingRegionStagingAddress, capacity);
+			if (resized == 0) throw new OutOfMemoryError("VantaBoost region batch staging allocation failed");
+			pendingRegionStagingAddress = resized;
+			pendingRegionStagingCapacity = capacity;
+		}
+		for (int i = 0; i < bytes / VkMeshPipeline.DRAW_RECORD_BYTES; i++) {
+			MemoryUtil.memPutInt(sourceAddress + (long) i * VkMeshPipeline.DRAW_RECORD_BYTES + 12, pendingEntries);
+		}
+		MemoryUtil.memPutInt(pendingRegionStagingAddress + pendingRegionBytes, regionId);
+		MemoryUtil.memPutInt(pendingRegionStagingAddress + pendingRegionBytes + 4, currentTime);
 		if (paddingBytes > 0) {
 			MemoryUtil.memSet(pendingStagingAddress + pendingMeshBytes, 0, paddingBytes);
 		}
 		MemoryUtil.memCopy(sourceAddress, pendingStagingAddress + pendingMeshBytes + paddingBytes, bytes);
 		pendingEntries++;
 		pendingMeshBytes = required;
+		pendingRegionBytes = requiredRegions;
 		pendingMeshCount += paddingEntries + count;
 	}
 
@@ -775,8 +799,7 @@ public final class SodiumTerrain {
 					MemoryUtil.memPutInt(record, MemoryUtil.memGetInt(elementCounts + (long) i * 4));
 					MemoryUtil.memPutInt(record + 4, (int) (MemoryUtil.memGetAddress(elementPointers + (long) i * 8) >>> shift));
 					MemoryUtil.memPutInt(record + 8, MemoryUtil.memGetInt(baseVertices + (long) i * 4));
-					MemoryUtil.memPutInt(record + 12, region.id);
-					MemoryUtil.memPutInt(record + 16, currentTime);
+					MemoryUtil.memPutInt(record + 12, 0);
 					record += VkMeshPipeline.DRAW_RECORD_BYTES;
 				}
 				int colorFormat = color.texture().image.format();
@@ -802,7 +825,7 @@ public final class SodiumTerrain {
 				if (terrain.meshPipeline != null) {
 					queueMeshDraw(commands, terrain.meshPipeline,
 							globalsBuffer, globalsOffset, terrain.data.capacity(),
-							terrain.blocks, terrain.light, drawScratchAddress, drawRange,
+							terrain.blocks, terrain.light, drawScratchAddress, drawRange, region.id, currentTime,
 							terrain.projectionMatrix, terrain.modelViewMatrix, color, depth, count);
 					return;
 				}
@@ -946,9 +969,10 @@ public final class SodiumTerrain {
 		regionTableCapacity = 0;
 		regionTableBytes = 0;
 		if (pendingStagingAddress != 0) MemoryUtil.nmemFree(pendingStagingAddress);
+		if (pendingRegionStagingAddress != 0) MemoryUtil.nmemFree(pendingRegionStagingAddress);
 		if (drawScratchAddress != 0) MemoryUtil.nmemFree(drawScratchAddress);
-		pendingStagingAddress = drawScratchAddress = 0;
-		pendingStagingCapacity = drawScratchCapacity = 0;
+		pendingStagingAddress = pendingRegionStagingAddress = drawScratchAddress = 0;
+		pendingStagingCapacity = pendingRegionStagingCapacity = drawScratchCapacity = 0;
 		MemoryUtil.nmemFree(descriptors);
 	}
 }
