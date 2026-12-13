@@ -10,6 +10,7 @@ repositories {
     maven { url = "https://maven.fabricmc.net/" }
     maven { url = "https://api.modrinth.com/maven" }
     mavenCentral()
+    maven { url = "https://jitpack.io" }
 }
 
 loom {
@@ -28,6 +29,8 @@ dependencies {
     modImplementation "net.fabricmc:fabric-loader:0.18.1"
     // Compile against the exact Fabric 1.21.11 Sodium 0.8.12 API; runtime remains user-provided.
     modCompileOnly "maven.modrinth:AANobbMI:NFkjnzWE"
+    // Vanta Client public API is compile-time only; the client supplies it at runtime.
+    modCompileOnly "com.github.ItsDropper.Vanta-Client:vanta-api:main-SNAPSHOT"
 
     // Match Minecraft 1.21.11's bundled LWJGL ABI.
     implementation "org.lwjgl:lwjgl-vulkan:3.3.3"
