@@ -607,7 +607,8 @@ public final class SodiumTerrain {
 			packOverride = null;
 			colorKey = color.texture().image.format();
 		}
-		flushMeshBatchUnlessTarget(color, depth);
+		if (extra != null) flushMeshBatch();
+		else flushMeshBatchUnlessTarget(color, depth);
 		VkCommandBuffer commands = stream.beginRendering(color, extra, depth, false, 0, false, 1f);
 		stream.statDraws++;
 		if (epoch != stream.epoch || stream.boundBy != this) {
@@ -797,6 +798,10 @@ public final class SodiumTerrain {
 			}
 		}
 		flushMeshBatch();
+		if (pipeline != boundPipeline) {
+			vkCmdBindPipeline(commands, VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline);
+			boundPipeline = pipeline;
+		}
 		if (device.core.multiDrawIndirect) {
 			vkCmdDrawIndexedIndirect(commands, indirect.buffer, indirect.offset, count, 20);
 		} else {
