@@ -605,3 +605,23 @@ A genuine in-tree Vulkan backend is not a small mixin optimization. It requires 
 - Validation evidence: The batching/teardown revisions through [a8cd844](https://github.com/ItsDropper/VantaBoost/commit/a8cd84425ea1db22a176429494d88240a4972426) passed full CI, including build/tests and all configured client-mixin smoke tests. The allocation-reduction and conventional-state-skip commits [6501645](https://github.com/ItsDropper/VantaBoost/commit/650164597423839db2a591f13ec7ec44e1af21de), [aff8304](https://github.com/ItsDropper/VantaBoost/commit/aff8304ae48b1a7c9cf7b2cc596443bc491a00dd), and [0e883e3](https://github.com/ItsDropper/VantaBoost/commit/0e883e35b828dace6a72f30916adee9670506340) have CI runs in progress. This is not runtime rendering validation.
 - Rollback condition: Revert the batching path if visual output differs, validation-layer errors occur, or repeated target-hardware runs show no meaningful reduction in render-thread/dispatch cost or show frame-time regressions.
 - Decision and rationale: Keep as an experimental implementation pending build, runtime, and benchmark evidence.
+
+### [VB-VK3] Single-copy staging for batched GPU terrain draw tables
+
+- Status: Implemented — build and Vulkan runtime validation pending
+- Target Minecraft version: 1.21.11
+- Subsystem: Sodium Vulkan mesh/task terrain submission
+- Relevant source path: `vulkan-backend/src/client/java/dev/itsdropper/vantaboost/vulkan/mc/SodiumTerrain.java`
+- Implementation commit: [023ad3c](https://github.com/ItsDropper/VantaBoost/commit/023ad3c585e47a3a2682872b66178feae7f7452c)
+- Root cause: Each region previously allocated a separate GPU-visible ring slice for its draw records. At batch flush, those slices were copied again into a contiguous aggregate slice for the single mesh dispatch. This created per-region ring allocation/alignment overhead and an extra CPU copy of every draw record.
+- Hypothesis: Reusable native staging memory can hold each region's records until the pass batch is flushed. One contiguous GPU-visible allocation and one copy at flush should reduce allocator churn, GPU-ring consumption, and CPU memory traffic while preserving the existing single aggregate descriptor/dispatch.
+- Mechanism: Reuse a growable native scratch allocation to generate one region's 64-byte records. Append compatible region records immediately into a reusable contiguous native batch buffer. At flush, allocate one GPU-visible ring slice and copy the contiguous batch once. Flush pending data before terrain shader cleanup; release both native allocations on terrain close.
+- Expected metrics: One GPU ring allocation per compatible batch instead of per region plus aggregate; one contiguous native-to-GPU-visible copy instead of per-region ring writes followed by aggregate copies. No FPS gain is claimed until measured.
+- Correctness constraints: The region scratch buffer is copied into batch staging synchronously before it is reused; batch staging remains valid until flush; the GPU-visible aggregate ring allocation remains protected by the existing submission serial lifetime. Preserve draw-record order and maxStorageBufferRange checks.
+- Compatibility risks: Native staging growth and cleanup must be exercised through shader reload, renderer teardown, and device shutdown. The implementation does not change shader layouts, visibility decisions, or draw ordering.
+- Benchmark plan: Compare identical scenes and GPU mesh path toggles. Record CPU render-thread time, per-frame staging bytes, ring allocation count, dispatch count, average FPS, and p50/p95/p99 frame times. Repeat with instrumentation disabled for acceptance runs.
+- Before/after distributions: None yet.
+- Validation evidence: CI run pending. Vulkan runtime and validation-layer testing remain required.
+- Rollback condition: Revert if native memory lifetime errors, teardown leaks, visual differences, validation-layer errors, or frame-time regressions appear.
+- Decision: Keep experimental pending CI, runtime, and controlled benchmark evidence.
+
