@@ -30,7 +30,7 @@ dependencies {
     // Compile against the exact Fabric 1.21.11 Sodium 0.8.12 API; runtime remains user-provided.
     modCompileOnly "maven.modrinth:AANobbMI:NFkjnzWE"
     // Vanta Client public API is compile-time only; the client supplies it at runtime.
-    modCompileOnly "com.github.ItsDropper.Vanta-Client:vanta-api:4ff1ae2b0feec1cce0d91b9d0667faa5f2fed32a"
+    modCompileOnly "com.github.ItsDropper.Vanta-Client:vanta-api:a7506fabd2b6f91684d296c1a65521cf3d865a46"
 
     // Match Minecraft 1.21.11's bundled LWJGL ABI.
     implementation "org.lwjgl:lwjgl-vulkan:3.3.3"
