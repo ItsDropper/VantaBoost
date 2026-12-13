@@ -28,22 +28,20 @@ public final class VkBoot {
     public static boolean active() {
         if (active == null) {
             active = false;
-            if (Boolean.getBoolean("vantaboost.vulkan")) {
-                try {
-                    if (!GLFWVulkan.glfwVulkanSupported()) {
-                        LOGGER.warn("Vulkan requested but GLFW reports no Vulkan loader/device support; using OpenGL");
+            try {
+                if (!GLFWVulkan.glfwVulkanSupported()) {
+                    LOGGER.info("Vulkan unavailable: GLFW reports no Vulkan loader/device support. Using OpenGL.");
+                } else {
+                    String reason = VkCore.probe();
+                    if (reason != null) {
+                        LOGGER.info("Vulkan unavailable: {}. Using OpenGL.", reason);
                     } else {
-                        String reason = VkCore.probe();
-                        if (reason != null) {
-                            LOGGER.warn("Vulkan unavailable: {}. Using OpenGL.", reason);
-                        } else {
-                            active = true;
-                            LOGGER.info("Vulkan 1.3 device probe passed");
-                        }
+                        active = true;
+                        LOGGER.info("Vulkan 1.3 device probe passed; selecting Vulkan for this launch.");
                     }
-                } catch (Throwable error) {
-                    LOGGER.warn("Vulkan probe failed; using OpenGL", error);
                 }
+            } catch (Throwable error) {
+                LOGGER.warn("Vulkan probe failed; using OpenGL", error);
             }
         }
         return active;
