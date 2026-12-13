@@ -621,10 +621,6 @@ public final class SodiumTerrain {
 			}
 		}
 		long pipeline = terrain.pipeline.variant(colorKey, formats, depth == null ? 0 : depth.texture().image.format());
-		if (pipeline != boundPipeline) {
-			vkCmdBindPipeline(commands, VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline);
-			boundPipeline = pipeline;
-		}
 		if (terrain.dirty || globalsOwner != terrain || globalsSubmission != stream.serial()) {
 			int size = terrain.data.capacity();
 			VkStream.Slice slice = stream.allocateForGpu(size);
@@ -636,76 +632,26 @@ public final class SodiumTerrain {
 			terrain.dirty = false;
 		}
 
-		VkPipelines.Binding[] bindings = terrain.pipeline.bindings;
-		for (int i = 0; i < bindings.length; i++) {
-			long at = descriptors + (long) i * VkPipelines.DESCRIPTOR_STRIDE;
-			switch (terrain.slots[i]) {
-				case GLOBALS -> buffer(at, globalsBuffer, globalsOffset, terrain.data.capacity());
-				case CHUNK_DATA -> {
-					if (tessellation.chunkData != terrain.chunkData) {
-						tessellation.chunkData = terrain.chunkData;
-						tessellation.chunkStorage = commandList.storage(terrain.chunkData);
-					}
-					SodiumCommands.Storage data = tessellation.chunkStorage;
-					buffer(at, commandList.handle(data), SodiumCommands.offset(data), Math.min(device.maxUniformRange, data.size));
-				}
-				case BLOCK_TEXTURE -> texture(at, terrain.blocks);
-				case LIGHT_TEXTURE -> texture(at, terrain.light);
-				default -> {
-					Object bound = packOverride == null ? null : packOverride.binding(bindings[i].name());
-					VkPipelines.Kind kind = bindings[i].kind();
-					if (bound instanceof Object[] pair && kind == VkPipelines.Kind.SAMPLER) {
-						texture(at, new VkRenderPassImpl.Texture((VkGpuTextureView) pair[0], (VkGpuSampler) pair[1]));
-					} else if (bound instanceof Object[] pair && kind == VkPipelines.Kind.STORAGE_IMAGE) {
-						buffer(at, 0, ((VkGpuTextureView) pair[0]).sampled, VK_IMAGE_LAYOUT_GENERAL);
-					} else if (bound instanceof VkGpuBuffer ubo && kind == VkPipelines.Kind.UNIFORM) {
-						buffer(at, ubo.handle(), ubo.offset(), Math.min(device.maxUniformRange, ubo.size()));
-					} else if (bound instanceof VkGpuBuffer ssbo && kind == VkPipelines.Kind.STORAGE_BUFFER) {
-						buffer(at, ssbo.handle(), ssbo.offset(), ssbo.size());
-					} else if (kind == VkPipelines.Kind.SAMPLER) {
-						texture(at, bindings[i].volume() ? device.blankVolume : bindings[i].cube() ? device.blankCube : device.blank);
-					} else if (kind == VkPipelines.Kind.STORAGE_IMAGE) {
-						buffer(at, 0, device.blankStorage.sampled, VK_IMAGE_LAYOUT_GENERAL);
-					} else if (kind == VkPipelines.Kind.STORAGE_BUFFER) {
-						VkGpuBuffer zero = (VkGpuBuffer) device.zeroUniform.buffer();
-						buffer(at, zero.handle(), zero.offset() + device.zeroUniform.offset(), device.zeroUniform.length());
-					} else {
-						buffer(at, ((VkGpuBuffer) device.zeroUniform.buffer()).handle(), 0, device.maxUniformRange);
-					}
-				}
-			}
+		// Resolve stable geometry residency for the GPU mesh path, but do not bind conventional graphics state yet.
+		SodiumCommands.Storage chunkStorage = tessellation.chunkStorage;
+		if (terrain.chunkData != null && tessellation.chunkData != terrain.chunkData) {
+			tessellation.chunkData = terrain.chunkData;
+			tessellation.chunkStorage = chunkStorage = commandList.storage(terrain.chunkData);
 		}
-		vkCmdPushDescriptorSetWithTemplateKHR(commands, terrain.pipeline.template, terrain.pipeline.layout, 0, descriptors);
-		nvkCmdPushConstants(commands, terrain.pipeline.layout, VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, 0,
-				PUSH_BYTES, terrain.push);
-
 		SodiumCommands.Storage vertexStorage = tessellation.vertexStorage;
 		if (vertexStorage == null) {
 			tessellation.vertexStorage = vertexStorage = commandList.storage(tessellation.vertices);
-		}
-		long vertices = commandList.handle(vertexStorage);
-		long vertexOffset = SodiumCommands.offset(vertexStorage);
-		if (vertices != boundVertex || vertexOffset != boundVertexOffset) {
-			try (MemoryStack stack = stackPush()) {
-				vkCmdBindVertexBuffers(commands, 0, stack.longs(vertices), stack.longs(vertexOffset));
-			}
-			boundVertex = vertices;
-			boundVertexOffset = vertexOffset;
 		}
 		SodiumCommands.Storage indexStorage = tessellation.indexStorage;
 		if (indexStorage == null) {
 			tessellation.indexStorage = indexStorage = commandList.storage(tessellation.indices);
 		}
+		long vertices = commandList.handle(vertexStorage);
+		long vertexOffset = SodiumCommands.offset(vertexStorage);
 		long indices = commandList.handle(indexStorage);
 		long indexOffset = SodiumCommands.offset(indexStorage);
-		if (indices != boundIndex || indexOffset != boundIndexOffset) {
-			vkCmdBindIndexBuffer(commands, indices, indexOffset, VK_INDEX_TYPE_UINT32);
-			boundIndex = indices;
-			boundIndexOffset = indexOffset;
-		}
 
 		// Keep stable residency metadata independently of the transient per-frame indirect command buffer.
-		SodiumCommands.Storage chunkStorage = tessellation.chunkStorage;
 		long chunkBuffer = chunkStorage == null ? 0 : commandList.handle(chunkStorage);
 		long chunkOffset = chunkStorage == null ? 0 : SodiumCommands.offset(chunkStorage);
 		long chunkSize = chunkStorage == null ? 0 : chunkStorage.size;
@@ -781,6 +727,66 @@ public final class SodiumTerrain {
 					return;
 				}
 			}
+		}
+		// The mesh path above does not need the conventional graphics descriptors or vertex/index bindings.
+		if (pipeline != boundPipeline) {
+			vkCmdBindPipeline(commands, VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline);
+			boundPipeline = pipeline;
+		}
+		VkPipelines.Binding[] bindings = terrain.pipeline.bindings;
+		for (int i = 0; i < bindings.length; i++) {
+			long at = descriptors + (long) i * VkPipelines.DESCRIPTOR_STRIDE;
+			switch (terrain.slots[i]) {
+				case GLOBALS -> buffer(at, globalsBuffer, globalsOffset, terrain.data.capacity());
+				case CHUNK_DATA -> {
+					if (tessellation.chunkData != terrain.chunkData) {
+						tessellation.chunkData = terrain.chunkData;
+						tessellation.chunkStorage = chunkStorage = commandList.storage(terrain.chunkData);
+					}
+					buffer(at, commandList.handle(chunkStorage), SodiumCommands.offset(chunkStorage),
+							Math.min(device.maxUniformRange, chunkStorage.size));
+				}
+				case BLOCK_TEXTURE -> texture(at, terrain.blocks);
+				case LIGHT_TEXTURE -> texture(at, terrain.light);
+				default -> {
+					Object bound = packOverride == null ? null : packOverride.binding(bindings[i].name());
+					VkPipelines.Kind kind = bindings[i].kind();
+					if (bound instanceof Object[] pair && kind == VkPipelines.Kind.SAMPLER) {
+						texture(at, new VkRenderPassImpl.Texture((VkGpuTextureView) pair[0], (VkGpuSampler) pair[1]));
+					} else if (bound instanceof Object[] pair && kind == VkPipelines.Kind.STORAGE_IMAGE) {
+						buffer(at, 0, ((VkGpuTextureView) pair[0]).sampled, VK_IMAGE_LAYOUT_GENERAL);
+					} else if (bound instanceof VkGpuBuffer ubo && kind == VkPipelines.Kind.UNIFORM) {
+						buffer(at, ubo.handle(), ubo.offset(), Math.min(device.maxUniformRange, ubo.size()));
+					} else if (bound instanceof VkGpuBuffer ssbo && kind == VkPipelines.Kind.STORAGE_BUFFER) {
+						buffer(at, ssbo.handle(), ssbo.offset(), ssbo.size());
+					} else if (kind == VkPipelines.Kind.SAMPLER) {
+						texture(at, bindings[i].volume() ? device.blankVolume : bindings[i].cube() ? device.blankCube : device.blank);
+					} else if (kind == VkPipelines.Kind.STORAGE_IMAGE) {
+						buffer(at, 0, device.blankStorage.sampled, VK_IMAGE_LAYOUT_GENERAL);
+					} else if (kind == VkPipelines.Kind.STORAGE_BUFFER) {
+						VkGpuBuffer zero = (VkGpuBuffer) device.zeroUniform.buffer();
+						buffer(at, zero.handle(), zero.offset() + device.zeroUniform.offset(), device.zeroUniform.length());
+					} else {
+						buffer(at, ((VkGpuBuffer) device.zeroUniform.buffer()).handle(), 0, device.maxUniformRange);
+					}
+				}
+			}
+		}
+		vkCmdPushDescriptorSetWithTemplateKHR(commands, terrain.pipeline.template, terrain.pipeline.layout, 0, descriptors);
+		nvkCmdPushConstants(commands, terrain.pipeline.layout, VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, 0,
+				PUSH_BYTES, terrain.push);
+
+		if (vertices != boundVertex || vertexOffset != boundVertexOffset) {
+			try (MemoryStack stack = stackPush()) {
+				vkCmdBindVertexBuffers(commands, 0, stack.longs(vertices), stack.longs(vertexOffset));
+			}
+			boundVertex = vertices;
+			boundVertexOffset = vertexOffset;
+		}
+		if (indices != boundIndex || indexOffset != boundIndexOffset) {
+			vkCmdBindIndexBuffer(commands, indices, indexOffset, VK_INDEX_TYPE_UINT32);
+			boundIndex = indices;
+			boundIndexOffset = indexOffset;
 		}
 		// Build the indexed command list lazily: a successful GPU-driven draw must not pay for fallback work.
 		VkStream.Slice indirect = stream.allocateForGpu((long) count * 20);
