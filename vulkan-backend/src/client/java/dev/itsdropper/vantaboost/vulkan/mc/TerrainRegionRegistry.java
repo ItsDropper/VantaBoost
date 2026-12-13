@@ -18,9 +18,9 @@ final class TerrainRegionRegistry {
         final int id;
         float x, y, z;
         int drawCount;
-        long vertexBuffer, vertexOffset, vertexSize;
-        long indexBuffer, indexOffset, indexSize;
-        long chunkBuffer, chunkOffset, chunkSize;
+        long vertexBuffer, vertexOffset, vertexSize, vertexAddress;
+        long indexBuffer, indexOffset, indexSize, indexAddress;
+        long chunkBuffer, chunkOffset, chunkSize, chunkAddress;
         long generation;
 
         private Entry(int id) {
@@ -28,15 +28,16 @@ final class TerrainRegionRegistry {
         }
 
         boolean update(float x, float y, float z, int drawCount,
-                       long vertexBuffer, long vertexOffset, long vertexSize,
-                       long indexBuffer, long indexOffset, long indexSize,
-                       long chunkBuffer, long chunkOffset, long chunkSize) {
+                       long vertexBuffer, long vertexOffset, long vertexSize, long vertexAddress,
+                       long indexBuffer, long indexOffset, long indexSize, long indexAddress,
+                       long chunkBuffer, long chunkOffset, long chunkSize, long chunkAddress) {
             if (this.x == x && this.y == y && this.z == z && this.drawCount == drawCount
                     && this.vertexBuffer == vertexBuffer && this.vertexOffset == vertexOffset
-                    && this.vertexSize == vertexSize && this.indexBuffer == indexBuffer
-                    && this.indexOffset == indexOffset && this.indexSize == indexSize
+                    && this.vertexSize == vertexSize && this.vertexAddress == vertexAddress
+                    && this.indexBuffer == indexBuffer && this.indexOffset == indexOffset
+                    && this.indexSize == indexSize && this.indexAddress == indexAddress
                     && this.chunkBuffer == chunkBuffer && this.chunkOffset == chunkOffset
-                    && this.chunkSize == chunkSize) {
+                    && this.chunkSize == chunkSize && this.chunkAddress == chunkAddress) {
                 return false;
             }
             this.x = x;
@@ -46,12 +47,15 @@ final class TerrainRegionRegistry {
             this.vertexBuffer = vertexBuffer;
             this.vertexOffset = vertexOffset;
             this.vertexSize = vertexSize;
+            this.vertexAddress = vertexAddress;
             this.indexBuffer = indexBuffer;
             this.indexOffset = indexOffset;
             this.indexSize = indexSize;
+            this.indexAddress = indexAddress;
             this.chunkBuffer = chunkBuffer;
             this.chunkOffset = chunkOffset;
             this.chunkSize = chunkSize;
+            this.chunkAddress = chunkAddress;
             generation++;
             return true;
         }
@@ -63,17 +67,17 @@ final class TerrainRegionRegistry {
     private long generation;
 
     Entry upsert(SodiumTessellation key, float x, float y, float z, int drawCount,
-                 long vertexBuffer, long vertexOffset, long vertexSize,
-                 long indexBuffer, long indexOffset, long indexSize,
-                 long chunkBuffer, long chunkOffset, long chunkSize) {
+                 long vertexBuffer, long vertexOffset, long vertexSize, long vertexAddress,
+                 long indexBuffer, long indexOffset, long indexSize, long indexAddress,
+                 long chunkBuffer, long chunkOffset, long chunkSize, long chunkAddress) {
         Entry entry = entries.get(key);
         if (entry == null) {
             int id = freeIds.isEmpty() ? nextId++ : freeIds.removeFirst();
             entry = new Entry(id);
             entries.put(key, entry);
         }
-        if (entry.update(x, y, z, drawCount, vertexBuffer, vertexOffset, vertexSize,
-                indexBuffer, indexOffset, indexSize, chunkBuffer, chunkOffset, chunkSize)) {
+        if (entry.update(x, y, z, drawCount, vertexBuffer, vertexOffset, vertexSize, vertexAddress,
+                indexBuffer, indexOffset, indexSize, indexAddress, chunkBuffer, chunkOffset, chunkSize, chunkAddress)) {
             generation++;
         }
         return entry;
