@@ -50,6 +50,19 @@ final class VkPresenter {
 	private final Thread thread;
 
 	private final VkTimerPool timers;
+	private static final boolean STATS = Boolean.getBoolean("vantaboost.vulkan.stats");
+	private int statFrames;
+	private long statEndFrameNanos;
+	private long statEndFrameMaxNanos;
+	private long statIdleWaitNanos;
+	private long statIdleWaitMaxNanos;
+	private long statFenceWaitNanos;
+	private long statFenceWaitMaxNanos;
+	private long statAcquireNanos;
+	private long statAcquireMaxNanos;
+	private int statIdleWaits;
+	private int statFenceWaits;
+	private int statAcquires;
 
 	VkPresenter(VkCore core, VkStream stream, VkTimerPool timers) {
 		this.timers = timers;
@@ -174,6 +187,7 @@ final class VkPresenter {
 	private void idle() {
 		int result;
 		synchronized (this) {
+			long waitStart = STATS && busy ? System.nanoTime() : 0;
 			while (busy) {
 				try {
 					wait();
@@ -181,6 +195,12 @@ final class VkPresenter {
 					Thread.currentThread().interrupt();
 					return;
 				}
+			}
+			if (waitStart != 0) {
+				long waited = System.nanoTime() - waitStart;
+				statIdleWaitNanos += waited;
+				statIdleWaitMaxNanos = Math.max(statIdleWaitMaxNanos, waited);
+				statIdleWaits++;
 			}
 			result = presentResult;
 			presentResult = VK_SUCCESS;
@@ -249,6 +269,7 @@ final class VkPresenter {
 
 	/** Submits the frame and puts the picture on the screen. */
 	void endFrame() {
+		long cpuStart = STATS ? System.nanoTime() : 0;
 		VkGpuTextureView view = shown;
 		shown = null;
 		int image = NONE;
@@ -268,11 +289,35 @@ final class VkPresenter {
 		frame = (frame + 1) % framesInFlight;
 		// the CPU stays at most framesInFlight - 1 frames ahead
 		if (frameSerials[frame] > 0) {
+			long waitStart = STATS ? System.nanoTime() : 0;
 			stream.await(frameSerials[frame], -1);
+			if (STATS) {
+				long waited = System.nanoTime() - waitStart;
+				statFenceWaitNanos += waited;
+				statFenceWaitMaxNanos = Math.max(statFenceWaitMaxNanos, waited);
+				statFenceWaits++;
+			}
 		}
 		stream.collect();
 		stream.timeFrame(timers, true);
 		stream.frameStats();
+		if (STATS) {
+			long elapsed = System.nanoTime() - cpuStart;
+			statEndFrameNanos += elapsed;
+			statEndFrameMaxNanos = Math.max(statEndFrameMaxNanos, elapsed);
+			if (++statFrames == 2000) {
+				org.slf4j.LoggerFactory.getLogger("vantaboost-vulkan").info(
+						"present CPU per endFrame: avg {} ms, max {} ms; idle waits: {} avg {} ms, max {} ms; frame-fence waits: {} avg {} ms, max {} ms; acquire: {} avg {} ms, max {} ms",
+						statEndFrameNanos / 2_000_000.0, statEndFrameMaxNanos / 1e6,
+						statIdleWaits, statIdleWaitNanos / 1e6 / Math.max(1, statIdleWaits), statIdleWaitMaxNanos / 1e6,
+						statFenceWaits, statFenceWaitNanos / 1e6 / Math.max(1, statFenceWaits), statFenceWaitMaxNanos / 1e6,
+						statAcquires, statAcquireNanos / 1e6 / Math.max(1, statAcquires), statAcquireMaxNanos / 1e6);
+				statFrames = 0;
+				statEndFrameNanos = statEndFrameMaxNanos = statIdleWaitNanos = statIdleWaitMaxNanos = 0;
+				statFenceWaitNanos = statFenceWaitMaxNanos = statAcquireNanos = statAcquireMaxNanos = 0;
+				statIdleWaits = statFenceWaits = statAcquires = 0;
+			}
+		}
 	}
 
 	/** The image the thread already fetched, or one fetched now (first frame, or after recreating). */
@@ -286,7 +331,14 @@ final class VkPresenter {
 		for (int attempt = 0; attempt < 2; attempt++) {
 			semaphore = (semaphore + 1) % acquireSemaphores.length;
 			reusable(semaphore);
+			long acquireStart = STATS ? System.nanoTime() : 0;
 			int image = acquire(acquireSemaphores[semaphore]);
+			if (STATS) {
+				long elapsed = System.nanoTime() - acquireStart;
+				statAcquireNanos += elapsed;
+				statAcquireMaxNanos = Math.max(statAcquireMaxNanos, elapsed);
+				statAcquires++;
+			}
 			if (image != NONE) {
 				return image;
 			}
