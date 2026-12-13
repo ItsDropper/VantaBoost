@@ -3,7 +3,7 @@ package dev.itsdropper.vantaboost.vulkan.mc;
 import java.util.ArrayDeque;
 import java.util.IdentityHashMap;
 import java.util.Map;
-import java.util.function.IntConsumer;
+import java.util.function.Consumer;
 
 /**
  * Stable identities for resident Sodium terrain regions.
@@ -19,6 +19,8 @@ final class TerrainRegionRegistry {
         final long indexBuffer, indexOffset, indexSize, indexAddress;
         final long chunkBuffer, chunkOffset, chunkSize, chunkAddress;
         boolean uploaded;
+        int drawSlot = -1;
+        int drawCount;
 
         private Entry(int id, float x, float y, float z,
                       long vertexBuffer, long vertexOffset, long vertexSize, long vertexAddress,
@@ -65,7 +67,7 @@ final class TerrainRegionRegistry {
                  long vertexBuffer, long vertexOffset, long vertexSize, long vertexAddress,
                  long indexBuffer, long indexOffset, long indexSize, long indexAddress,
                  long chunkBuffer, long chunkOffset, long chunkSize, long chunkAddress,
-                 IntConsumer retireId) {
+                 Consumer<Entry> retireEntry) {
         Entry current = entries.get(key);
         if (current != null && current.matches(x, y, z,
                 vertexBuffer, vertexOffset, vertexSize, vertexAddress,
@@ -81,17 +83,17 @@ final class TerrainRegionRegistry {
                 chunkBuffer, chunkOffset, chunkSize, chunkAddress);
         entries.put(key, replacement);
         if (current != null) {
-            retireId.accept(current.id);
+            retireEntry.accept(current);
         }
         generation++;
         return replacement;
     }
 
-    int remove(SodiumTessellation key) {
+    Entry remove(SodiumTessellation key) {
         Entry removed = entries.remove(key);
-        if (removed == null) return -1;
+        if (removed == null) return null;
         generation++;
-        return removed.id;
+        return removed;
     }
 
     void release(int id) {
