@@ -20,10 +20,9 @@ dependencies {
 
     modImplementation "net.fabricmc:fabric-loader:${project.loader_version}"
 
-    // Load the backend as a real mod in Loom development runs, and nest the same
-    // remapped artifact in production builds. `include` alone only packages the jar;
-    // it does not put the nested mod on the dev launch classpath.
-    modRuntimeOnly project(path: ":vulkan-backend", configuration: "vulkanRemappedElements")
+    // The backend is a separate Fabric mod. Loom groups its source sets into the
+    // development launch; the remapped jar is nested for normal mod installations.
+    clientImplementation project(":vulkan-backend").sourceSets.client.output
     include project(path: ":vulkan-backend", configuration: "vulkanRemappedElements")
     modCompileOnly "io.github.llamalad7:mixinextras-fabric:0.5.0"
     annotationProcessor "io.github.llamalad7:mixinextras-fabric:0.5.0"
@@ -40,6 +39,10 @@ loom {
         vantaboost {
             sourceSet sourceSets.main
             sourceSet sourceSets.client
+        }
+        vantaboost_vulkan {
+            sourceSet("main", ":vulkan-backend")
+            sourceSet("client", ":vulkan-backend")
         }
     }
 }
