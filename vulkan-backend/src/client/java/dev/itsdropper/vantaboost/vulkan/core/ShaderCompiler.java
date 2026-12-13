@@ -25,6 +25,16 @@ public final class ShaderCompiler implements AutoCloseable {
 		return compile(glsl, Shaderc.shaderc_geometry_shader, name);
 	}
 
+	/** A task shader's SPIR-V (VK_EXT_mesh_shader). */
+	public ByteBuffer compileTask(String glsl, String name) {
+		return compile(glsl, Shaderc.shaderc_task_shader, name);
+	}
+
+	/** A mesh shader's SPIR-V (VK_EXT_mesh_shader). */
+	public ByteBuffer compileMesh(String glsl, String name) {
+		return compile(glsl, Shaderc.shaderc_mesh_shader, name);
+	}
+
 	/** A compute shader's SPIR-V (shader packs' compute programs). */
 	public ByteBuffer compileCompute(String glsl, String name) {
 		return compile(glsl, Shaderc.shaderc_compute_shader, name);
