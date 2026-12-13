@@ -97,7 +97,8 @@ final class VkStream {
 	VkStream(VkCore core) {
 		this.core = core;
 		alignment = Math.max(256, Math.max(core.limits.minUniformBufferOffsetAlignment(),
-				Math.max(core.limits.minTexelBufferOffsetAlignment(), core.limits.optimalBufferCopyOffsetAlignment())));
+				Math.max(core.limits.minStorageBufferOffsetAlignment(),
+						Math.max(core.limits.minTexelBufferOffsetAlignment(), core.limits.optimalBufferCopyOffsetAlignment()))));
 		try (MemoryStack stack = stackPush()) {
 			VkSemaphoreTypeCreateInfo type = VkSemaphoreTypeCreateInfo.calloc(stack).sType$Default()
 					.semaphoreType(VK_SEMAPHORE_TYPE_TIMELINE).initialValue(0);
