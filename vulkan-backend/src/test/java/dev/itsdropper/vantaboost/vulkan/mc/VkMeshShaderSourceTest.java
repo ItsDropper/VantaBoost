@@ -1,5 +1,6 @@
 package dev.itsdropper.vantaboost.vulkan.mc;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.nio.ByteBuffer;
@@ -9,6 +10,18 @@ import org.junit.jupiter.api.Test;
 import org.lwjgl.system.MemoryUtil;
 
 class VkMeshShaderSourceTest {
+
+
+    @Test
+    void compactDrawAbiUsesSeparateRegionRecords() {
+        assertEquals(16, VkMeshPipeline.DRAW_RECORD_BYTES);
+        assertEquals(40, VkMeshPipeline.REGION_RECORD_BYTES);
+
+        String task = VkMeshPipeline.taskShaderSource();
+        assertTrue(task.contains("binding = 6, std430) readonly buffer DrawData"));
+        assertTrue(task.contains("binding = 7, std430) readonly buffer RegionData"));
+        assertTrue(task.contains("regionCommands[command.regionIndex]"));
+    }
 
     @Test
     void compactingTaskShaderCompilesToSpirv() {
