@@ -762,8 +762,8 @@ public final class SodiumTerrain {
 			long drawRange = (long) count * VkMeshPipeline.DRAW_RECORD_BYTES;
 			long maxStorage = device.core.limits.maxStorageBufferRange() & 0xFFFFFFFFL;
 			if (ensureRegionTable(region) && drawRange <= maxStorage && terrain.data.capacity() <= device.maxUniformRange) {
-				if (scratchRange > drawScratchCapacity) {
-					long capacity = Math.max(scratchRange, Math.max(4096, drawScratchCapacity << 1));
+				if (drawRange > drawScratchCapacity) {
+					long capacity = Math.max(drawRange, Math.max(4096, drawScratchCapacity << 1));
 					long resized = drawScratchAddress == 0
 							? MemoryUtil.nmemAlloc(capacity)
 							: MemoryUtil.nmemRealloc(drawScratchAddress, capacity);
@@ -772,9 +772,6 @@ public final class SodiumTerrain {
 					drawScratchCapacity = capacity;
 				}
 				long record = drawScratchAddress;
-				float regionX = MemoryUtil.memGetFloat(terrain.push);
-				float regionY = MemoryUtil.memGetFloat(terrain.push + 4);
-				float regionZ = MemoryUtil.memGetFloat(terrain.push + 8);
 				int currentTime = MemoryUtil.memGetInt(terrain.push + 12);
 				for (int i = 0; i < count; i++) {
 					MemoryUtil.memPutInt(record, MemoryUtil.memGetInt(elementCounts + (long) i * 4));
