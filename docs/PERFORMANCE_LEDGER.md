@@ -641,3 +641,18 @@ A genuine in-tree Vulkan backend is not a small mixin optimization. It requires 
 - Validation plan: Gradle build/tests and task shader compilation in CI; verify generated mesh shader compilation on the live path; Vulkan validation-layer run; compare rendered frames for normal terrain, animated blocks, camera movement, and region rebuilds; then benchmark draw-table bytes, CPU render-thread time, GPU time, and p50/p95/p99 frame times.
 - Benchmark results: None yet. Do not treat this change as accepted for performance until runtime correctness and controlled hardware measurements pass.
 - Rollback condition: Revert if shader compilation fails, region index/stride validation reports errors, visuals differ, or measured frame times regress.
+
+
+### [VB-VK5] Narrow render-target synchronization source stages
+
+- Status: Implemented — CI and Vulkan runtime validation pending
+- Subsystem: Vulkan command stream and dynamic rendering transitions
+- Relevant source paths: `vulkan-backend/src/client/java/dev/itsdropper/vantaboost/vulkan/mc/VkStream.java` and `vulkan-backend/src/test/java/dev/itsdropper/vantaboost/vulkan/mc/VkMeshShaderSourceTest.java`
+- Implementation commits: [0da4346](https://github.com/ItsDropper/VantaBoost/commit/0da4346da9d9dfd417f870ec99a2ad47355c61be), [481ab95](https://github.com/ItsDropper/VantaBoost/commit/481ab95a356063b6d0183b47cb65f494989148ca), and [8e23889](https://github.com/ItsDropper/VantaBoost/commit/8e238890ca6d0d6201a3591951474f7e3018a108).
+- Root cause: Each render-target transition used a global memory barrier with `ALL_COMMANDS` as its source stage. This unnecessarily included command classes unrelated to graphics attachment and draw consumption.
+- Mechanism: The render transition now sources writes from `ALL_GRAPHICS | TRANSFER`, while retaining the existing graphics and draw-indirect destination scope. Compute dispatches already publish their writes through an explicit `COMPUTE_SHADER -> ALL_COMMANDS` barrier after dispatch, so they do not need to be re-synchronized as source writes at every later render-target switch. Transfer uploads remain covered.
+- Expected effect: Reduce the source-stage dependency scope at every dynamic-rendering target switch, giving the driver more freedom to overlap unrelated work. This is a synchronization-scope optimization; no frame-time or FPS gain has been measured.
+- Correctness constraints: Preserve the post-compute dependency in `VkCommandEncoderImpl.dispatch`; preserve transfer ordering in `beforeTransfer` and `transferBarrier`; validate task/mesh, indexed fallback, shader-pack compute, uploads, readbacks, and target changes.
+- Validation plan: Gradle build/tests; Vulkan validation layers; inspect synchronization validation output; compare frame-time p50/p95/p99 and GPU timestamps in a fixed scene with target-switch-heavy passes.
+- Benchmark results: None yet. Do not treat this as an accepted FPS improvement until runtime validation and controlled measurements pass.
+- Rollback condition: Revert if synchronization validation reports hazards, rendered output changes, or p95/p99 frame times regress.
