@@ -106,6 +106,7 @@ final class VkMeshPipeline implements AutoCloseable {
 	}
 	static String meshShaderSource(String vertexSource, String block) {
 		ChunkReference chunk = addressChunkData(vertexSource);
+		if (chunk == null) return null;
 		String meshBlock = block.replace(
 				"layout(push_constant) uniform VeloPush { vec3 u_RegionOffset; int u_CurrentTime; };",
 				"layout(push_constant) uniform VeloPush { vec4 cullPlanes[6]; };");
@@ -211,7 +212,7 @@ final class VkMeshPipeline implements AutoCloseable {
 	private static ChunkReference addressChunkData(String source) {
 		Pattern blockPattern = Pattern.compile("layout\\s*\\(\\s*std140\\s*\\)\\s*uniform\\s+ChunkData\\s*\\{(.*?)\\}\\s*(\\w+)?\\s*;", Pattern.DOTALL);
 		java.util.regex.Matcher block = blockPattern.matcher(source);
-		if (!block.find()) throw new IllegalArgumentException("Sodium mesh shader has no std140 ChunkData block");
+		if (!block.find()) return null;
 		String members = block.group(1);
 		String instance = block.group(2);
 		StringBuilder declaration = new StringBuilder("layout(buffer_reference, std140, buffer_reference_align = 16) readonly buffer ChunkDataRef {")
