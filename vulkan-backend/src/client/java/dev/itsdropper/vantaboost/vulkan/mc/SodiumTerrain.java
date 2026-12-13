@@ -326,8 +326,10 @@ public final class SodiumTerrain {
 	private final Matrix4f pendingProjection = new Matrix4f();
 	private final Matrix4f pendingModelView = new Matrix4f();
 	private VkGpuTextureView pendingColor, pendingDepth;
-	private long[] pendingSources = new long[64];
-	private long[] pendingRanges = new long[64];
+	private long pendingStagingAddress;
+	private long pendingStagingCapacity;
+	private long drawScratchAddress;
+	private long drawScratchCapacity;
 	private int pendingEntries;
 	private long pendingMeshBytes;
 	private int pendingMeshCount;
@@ -341,11 +343,7 @@ public final class SodiumTerrain {
 	public void flushMeshBatch() {
 		if (pendingEntries == 0) return;
 		VkStream.Slice aggregate = device.stream.allocateForGpu(pendingMeshBytes);
-		long destination = aggregate.address;
-		for (int i = 0; i < pendingEntries; i++) {
-			MemoryUtil.memCopy(pendingSources[i], destination, pendingRanges[i]);
-			destination += pendingRanges[i];
-		}
+		MemoryUtil.memCopy(pendingStagingAddress, aggregate.address, pendingMeshBytes);
 		pendingPipeline.draw(pendingCommands,
 				pendingGlobalsBuffer, pendingGlobalsOffset, pendingGlobalsRange,
 				pendingBlocks, pendingLight,
@@ -394,15 +392,19 @@ public final class SodiumTerrain {
 			pendingColor = color;
 			pendingDepth = depth;
 		}
-		if (pendingEntries == pendingSources.length) {
-			int capacity = pendingSources.length << 1;
-			pendingSources = java.util.Arrays.copyOf(pendingSources, capacity);
-			pendingRanges = java.util.Arrays.copyOf(pendingRanges, capacity);
+		long required = pendingMeshBytes + bytes;
+		if (required > pendingStagingCapacity) {
+			long capacity = Math.max(required, Math.max(4096, pendingStagingCapacity << 1));
+			long resized = pendingStagingAddress == 0
+					? MemoryUtil.nmemAlloc(capacity)
+					: MemoryUtil.nmemRealloc(pendingStagingAddress, capacity);
+			if (resized == 0) throw new OutOfMemoryError("VantaBoost terrain batch staging allocation failed");
+			pendingStagingAddress = resized;
+			pendingStagingCapacity = capacity;
 		}
-		pendingSources[pendingEntries] = sourceAddress;
-		pendingRanges[pendingEntries] = bytes;
+		MemoryUtil.memCopy(sourceAddress, pendingStagingAddress + pendingMeshBytes, bytes);
 		pendingEntries++;
-		pendingMeshBytes += bytes;
+		pendingMeshBytes = required;
 		pendingMeshCount += count;
 	}
 
@@ -679,8 +681,16 @@ public final class SodiumTerrain {
 			long drawRange = (long) count * VkMeshPipeline.DRAW_RECORD_BYTES;
 			long maxStorage = device.core.limits.maxStorageBufferRange() & 0xFFFFFFFFL;
 			if (drawRange <= maxStorage && terrain.data.capacity() <= device.maxUniformRange) {
-				VkStream.Slice drawTable = stream.allocateForGpu(drawRange);
-				long record = drawTable.address;
+				if (drawRange > drawScratchCapacity) {
+					long capacity = Math.max(drawRange, Math.max(4096, drawScratchCapacity << 1));
+					long resized = drawScratchAddress == 0
+							? MemoryUtil.nmemAlloc(capacity)
+							: MemoryUtil.nmemRealloc(drawScratchAddress, capacity);
+					if (resized == 0) throw new OutOfMemoryError("VantaBoost terrain draw staging allocation failed");
+					drawScratchAddress = resized;
+					drawScratchCapacity = capacity;
+				}
+				long record = drawScratchAddress;
 				float regionX = MemoryUtil.memGetFloat(terrain.push);
 				float regionY = MemoryUtil.memGetFloat(terrain.push + 4);
 				float regionZ = MemoryUtil.memGetFloat(terrain.push + 8);
@@ -722,7 +732,7 @@ public final class SodiumTerrain {
 				if (terrain.meshPipeline != null) {
 					queueMeshDraw(commands, terrain.meshPipeline,
 							globalsBuffer, globalsOffset, terrain.data.capacity(),
-							terrain.blocks, terrain.light, drawTable.address, drawRange,
+							terrain.blocks, terrain.light, drawScratchAddress, drawRange,
 							terrain.projectionMatrix, terrain.modelViewMatrix, color, depth, count);
 					return;
 				}
@@ -836,6 +846,7 @@ public final class SodiumTerrain {
 
 	/** Forgets compiled programs (shader reload). The GPU must be idle. */
 	void clear() {
+		flushMeshBatch();
 		programs.values().forEach(program -> program.terrain.destroy());
 		programs.clear();
 		active = null;
@@ -857,6 +868,10 @@ public final class SodiumTerrain {
 	void close() {
 		clear();
 		regions.clear();
+		if (pendingStagingAddress != 0) MemoryUtil.nmemFree(pendingStagingAddress);
+		if (drawScratchAddress != 0) MemoryUtil.nmemFree(drawScratchAddress);
+		pendingStagingAddress = drawScratchAddress = 0;
+		pendingStagingCapacity = drawScratchCapacity = 0;
 		MemoryUtil.nmemFree(descriptors);
 	}
 }
