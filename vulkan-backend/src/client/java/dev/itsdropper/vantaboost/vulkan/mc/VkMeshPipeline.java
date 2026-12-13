@@ -35,9 +35,9 @@ final class VkMeshPipeline implements AutoCloseable {
 
 	private static final int PUSH_BYTES = 96;
 	static final int TASK_GROUP_SIZE = 32;
-	static final int DRAW_RECORD_BYTES = 16;
+	static final int DRAW_RECORD_BYTES = 12;
 	static final int REGION_RECORD_BYTES = 40;
-	static final int REGION_BATCH_RECORD_BYTES = 8;
+	static final int REGION_GROUP_RECORD_BYTES = 16;
 	private static final int INDICES_PER_MESH = 252;
 	private static final Pattern LOOSE = Pattern.compile(
 			"(?m)^[ \\t]*uniform[ \\t]+(float|int|uint|bool|vec2|vec3|vec4|ivec2|ivec3|ivec4|mat3|mat4)[ \\t]+(\\w+)[ \\t]*;[^\\n]*$");
@@ -59,7 +59,6 @@ final class VkMeshPipeline implements AutoCloseable {
 				uint indexCount;
 				uint firstIndex;
 				int vertexOffset;
-				uint regionIndex;
 			};
 			struct RegionCommand {
 				uint64_t vertexAddress;
@@ -70,31 +69,37 @@ final class VkMeshPipeline implements AutoCloseable {
 				float regionZ;
 				uint reserved;
 			};
-			struct RegionBatchCommand { uint regionIndex; int currentTime; };
+			struct RegionGroupCommand { uint regionIndex; int currentTime; uint firstDraw; uint drawCount; };
 			layout(set = 0, binding = 6, std430) readonly buffer DrawData { DrawCommand drawCommands[]; };
 			layout(set = 0, binding = 7, std430) readonly buffer RegionData { RegionCommand regionCommands[]; };
-			layout(set = 0, binding = 8, std430) readonly buffer RegionBatchData { RegionBatchCommand regionBatchCommands[]; };
+			layout(set = 0, binding = 8, std430) readonly buffer RegionGroupData { RegionGroupCommand regionGroups[]; };
 			layout(buffer_reference, std430, buffer_reference_align = 4) readonly buffer VertexData { uint vertexWords[]; };
 			layout(buffer_reference, std430, buffer_reference_align = 4) readonly buffer IndexData { uint indexWords[]; };
 			layout(push_constant) uniform VeloPush { vec4 cullPlanes[6]; };
 			struct VeloTaskPayload {
 				uint drawIndices[32];
 				uint visibleCount;
+				uint regionIndex;
+				int currentTime;
 			};
 			taskPayloadSharedEXT VeloTaskPayload veloPayload;
 			shared uint veloMaxMeshGroups;
 			shared uint veloVisibleCount;
 			shared uint veloRegionVisible;
 			shared uint veloRegionIndex;
+			shared uint veloFirstDraw;
+			shared uint veloDrawCount;
+			shared int veloCurrentTime;
 			void main() {
 				uint lane = gl_LocalInvocationIndex;
-				uint drawIndex = gl_WorkGroupID.x * 32u + lane;
 				if (lane == 0u) {
 					veloMaxMeshGroups = 0u;
 					veloVisibleCount = 0u;
-					DrawCommand firstCommand = drawCommands[gl_WorkGroupID.x * 32u];
-					RegionBatchCommand firstBatchRegion = regionBatchCommands[firstCommand.regionIndex];
-					veloRegionIndex = firstBatchRegion.regionIndex;
+					RegionGroupCommand group = regionGroups[gl_WorkGroupID.x];
+					veloRegionIndex = group.regionIndex;
+					veloFirstDraw = group.firstDraw;
+					veloDrawCount = group.drawCount;
+					veloCurrentTime = group.currentTime;
 					RegionCommand firstRegion = regionCommands[veloRegionIndex];
 					vec3 regionLower = vec3(firstRegion.regionX, firstRegion.regionY, firstRegion.regionZ) - vec3(2.0);
 					vec3 regionUpper = vec3(firstRegion.regionX + 130.0, firstRegion.regionY + 66.0, firstRegion.regionZ + 130.0);
@@ -110,21 +115,14 @@ final class VkMeshPipeline implements AutoCloseable {
 				}
 				barrier();
 
-				bool visible = veloRegionVisible != 0u && drawIndex < uint(drawCommands.length());
+				uint drawIndex = veloFirstDraw + lane;
+				bool visible = veloRegionVisible != 0u && lane < veloDrawCount;
 				DrawCommand command;
-				RegionBatchCommand batchRegion;
 				RegionCommand region;
 				if (visible) {
 					command = drawCommands[drawIndex];
-					visible = command.indexCount >= 3u && command.regionIndex < uint(regionBatchCommands.length());
-					if (visible) {
-						batchRegion = regionBatchCommands[command.regionIndex];
-						visible = batchRegion.regionIndex == veloRegionIndex;
-					}
-					if (visible) {
-						region = regionCommands[batchRegion.regionIndex];
-						visible = region.vertexAddress != 0ul && region.indexAddress != 0ul;
-					}
+					region = regionCommands[veloRegionIndex];
+					visible = command.indexCount >= 3u && region.vertexAddress != 0ul && region.indexAddress != 0ul;
 				}
 				if (visible) {
 					VertexData vertices = VertexData(region.vertexAddress);
@@ -151,7 +149,11 @@ final class VkMeshPipeline implements AutoCloseable {
 					atomicMax(veloMaxMeshGroups, meshGroups);
 				}
 				barrier();
-				if (lane == 0u) veloPayload.visibleCount = veloVisibleCount;
+				if (lane == 0u) {
+					veloPayload.visibleCount = veloVisibleCount;
+					veloPayload.regionIndex = veloRegionIndex;
+					veloPayload.currentTime = veloCurrentTime;
+				}
 				barrier();
 
 				// Compact visible sections before mesh dispatch. Fully/mostly occluded regions
@@ -179,7 +181,7 @@ final class VkMeshPipeline implements AutoCloseable {
 				.replace("flat out uint v_Material;", "layout(location = 4) flat out uint v_Material[];")
 				.replace("uniform sampler2D u_LightTex;", "layout(set = 0, binding = 3) uniform sampler2D u_LightTex;")
 				.replace("layout(std140) uniform VeloTerrain", "layout(set = 0, binding = 0, std140) uniform VeloTerrain")
-				.replace("void main() {", "void processVertex(uint vertexIndex, uint outputIndex, DrawCommand draw, RegionCommand drawRegion, RegionBatchCommand batchRegion, VertexData vertices, ChunkDataRef chunkData) {");
+				.replace("void main() {", "void processVertex(uint vertexIndex, uint outputIndex, DrawCommand draw, RegionCommand drawRegion, VertexData vertices, ChunkDataRef chunkData) {");
 		String decode = """
 			uint wordOffset = vertexIndex * 5u;
 			a_Position = uvec2(vertices.vertexWords[wordOffset], vertices.vertexWords[wordOffset + 1u]);
@@ -208,7 +210,6 @@ final class VkMeshPipeline implements AutoCloseable {
 				uint indexCount;
 				uint firstIndex;
 				int vertexOffset;
-				uint regionIndex;
 			};
 			struct RegionCommand {
 				uint64_t vertexAddress;
@@ -219,20 +220,20 @@ final class VkMeshPipeline implements AutoCloseable {
 				float regionZ;
 				uint reserved;
 			};
-			struct RegionBatchCommand { uint regionIndex; int currentTime; };
 			layout(set = 0, binding = 6, std430) readonly buffer DrawData { DrawCommand drawCommands[]; };
 			layout(set = 0, binding = 7, std430) readonly buffer RegionData { RegionCommand regionCommands[]; };
-			layout(set = 0, binding = 8, std430) readonly buffer RegionBatchData { RegionBatchCommand regionBatchCommands[]; };
 			layout(buffer_reference, std430, buffer_reference_align = 4) readonly buffer VertexData { uint vertexWords[]; };
 			layout(buffer_reference, std430, buffer_reference_align = 4) readonly buffer IndexData { uint indexWords[]; };
 			%CHUNK_DECL%
 			struct VeloTaskPayload {
 				uint drawIndices[32];
 				uint visibleCount;
+				uint regionIndex;
+				int currentTime;
 			};
 			taskPayloadSharedEXT VeloTaskPayload veloPayload;
 			#define u_RegionOffset vec3(drawRegion.regionX, drawRegion.regionY, drawRegion.regionZ)
-			#define u_CurrentTime batchRegion.currentTime
+			#define u_CurrentTime veloPayload.currentTime
 			%CHUNK_MACROS%
 			""";
 		String main = """
@@ -245,8 +246,7 @@ final class VkMeshPipeline implements AutoCloseable {
 					return;
 				}
 				DrawCommand draw = drawCommands[drawIndex];
-				RegionBatchCommand batchRegion = regionBatchCommands[draw.regionIndex];
-				RegionCommand drawRegion = regionCommands[batchRegion.regionIndex];
+				RegionCommand drawRegion = regionCommands[veloPayload.regionIndex];
 				uint firstIndex = segment * 252u;
 				if (firstIndex >= draw.indexCount || drawRegion.vertexAddress == 0ul || drawRegion.indexAddress == 0ul || drawRegion.chunkAddress == 0ul) {
 					SetMeshOutputsEXT(0u, 0u);
@@ -263,7 +263,7 @@ final class VkMeshPipeline implements AutoCloseable {
 				for (uint i = gl_LocalInvocationIndex; i < vertexCount; i += gl_WorkGroupSize.x) {
 					uint index = indices.indexWords[draw.firstIndex + firstIndex + i];
 					uint vertexIndex = uint(int(index) + draw.vertexOffset);
-					processVertex(vertexIndex, i, draw, drawRegion, batchRegion, vertices, chunkData);
+					processVertex(vertexIndex, i, draw, drawRegion, vertices, chunkData);
 				}
 				for (uint primitive = gl_LocalInvocationIndex; primitive < primitiveCount; primitive += gl_WorkGroupSize.x) {
 					gl_PrimitiveTriangleIndicesEXT[primitive] =
@@ -351,7 +351,7 @@ final class VkMeshPipeline implements AutoCloseable {
 						.stageFlags(VK_SHADER_STAGE_MESH_BIT_EXT);
 				bindings.get(3).binding(6).descriptorType(VK_DESCRIPTOR_TYPE_STORAGE_BUFFER).descriptorCount(1).stageFlags(taskMesh);
 				bindings.get(4).binding(7).descriptorType(VK_DESCRIPTOR_TYPE_STORAGE_BUFFER).descriptorCount(1).stageFlags(taskMesh);
-				bindings.get(5).binding(8).descriptorType(VK_DESCRIPTOR_TYPE_STORAGE_BUFFER).descriptorCount(1).stageFlags(taskMesh);
+				bindings.get(5).binding(8).descriptorType(VK_DESCRIPTOR_TYPE_STORAGE_BUFFER).descriptorCount(1).stageFlags(VK_SHADER_STAGE_TASK_BIT_EXT);
 				VkDescriptorSetLayoutCreateInfo setInfo = VkDescriptorSetLayoutCreateInfo.calloc(stack).sType$Default()
 						.flags(VK_DESCRIPTOR_SET_LAYOUT_CREATE_PUSH_DESCRIPTOR_BIT_KHR).pBindings(bindings);
 				check(vkCreateDescriptorSetLayout(core.device, setInfo, null, handle), "terrain mesh descriptor layout");
@@ -445,8 +445,8 @@ final class VkMeshPipeline implements AutoCloseable {
 			VkRenderPassImpl.Texture blocks, VkRenderPassImpl.Texture light,
 			long drawBuffer, long drawOffset, long drawRange,
 			long regionBuffer, long regionOffset, long regionRange,
-			long regionBatchBuffer, long regionBatchOffset, long regionBatchRange,
-			Matrix4fc projection, Matrix4fc modelView, int drawCount) {
+			long regionGroupBuffer, long regionGroupOffset, long regionGroupRange,
+			Matrix4fc projection, Matrix4fc modelView, int taskGroupCount) {
 		try (MemoryStack stack = stackPush()) {
 			VkDescriptorBufferInfo.Buffer globals = VkDescriptorBufferInfo.calloc(1, stack);
 			globals.get(0).buffer(globalsBuffer).offset(globalsOffset).range(globalsRange);
@@ -454,8 +454,8 @@ final class VkMeshPipeline implements AutoCloseable {
 			draws.get(0).buffer(drawBuffer).offset(drawOffset).range(drawRange);
 			VkDescriptorBufferInfo.Buffer regions = VkDescriptorBufferInfo.calloc(1, stack);
 			regions.get(0).buffer(regionBuffer).offset(regionOffset).range(regionRange);
-			VkDescriptorBufferInfo.Buffer regionBatch = VkDescriptorBufferInfo.calloc(1, stack);
-			regionBatch.get(0).buffer(regionBatchBuffer).offset(regionBatchOffset).range(regionBatchRange);
+			VkDescriptorBufferInfo.Buffer regionGroups = VkDescriptorBufferInfo.calloc(1, stack);
+			regionGroups.get(0).buffer(regionGroupBuffer).offset(regionGroupOffset).range(regionGroupRange);
 			VkDescriptorImageInfo.Buffer images = VkDescriptorImageInfo.calloc(2, stack);
 			images.get(0).sampler(blocks.sampler().handle).imageView(blocks.view().sampled).imageLayout(VK_IMAGE_LAYOUT_GENERAL);
 			images.get(1).sampler(light.sampler().handle).imageView(light.view().sampled).imageLayout(VK_IMAGE_LAYOUT_GENERAL);
@@ -467,7 +467,7 @@ final class VkMeshPipeline implements AutoCloseable {
 			writes.get(2).sType$Default().dstBinding(3).descriptorType(VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER).descriptorCount(1).pImageInfo(images);
 			writes.get(3).sType$Default().dstBinding(6).descriptorType(VK_DESCRIPTOR_TYPE_STORAGE_BUFFER).descriptorCount(1).pBufferInfo(draws);
 			writes.get(4).sType$Default().dstBinding(7).descriptorType(VK_DESCRIPTOR_TYPE_STORAGE_BUFFER).descriptorCount(1).pBufferInfo(regions);
-			writes.get(5).sType$Default().dstBinding(8).descriptorType(VK_DESCRIPTOR_TYPE_STORAGE_BUFFER).descriptorCount(1).pBufferInfo(regionBatch);
+			writes.get(5).sType$Default().dstBinding(8).descriptorType(VK_DESCRIPTOR_TYPE_STORAGE_BUFFER).descriptorCount(1).pBufferInfo(regionGroups);
 			vkCmdPushDescriptorSetKHR(commands, VK_PIPELINE_BIND_POINT_GRAPHICS, layout, 0, writes);
 
 			clip.set(projection).mul(modelView);
@@ -481,7 +481,7 @@ final class VkMeshPipeline implements AutoCloseable {
 			vkCmdPushConstants(commands, layout, VK_SHADER_STAGE_TASK_BIT_EXT | VK_SHADER_STAGE_MESH_BIT_EXT, 0, push);
 		}
 		vkCmdBindPipeline(commands, VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline);
-		vkCmdDrawMeshTasksEXT(commands, (drawCount + TASK_GROUP_SIZE - 1) / TASK_GROUP_SIZE, 1, 1);
+		vkCmdDrawMeshTasksEXT(commands, taskGroupCount, 1, 1);
 	}
 
 	private static void plane(ByteBuffer target, int index, float x, float y, float z, float w) {
