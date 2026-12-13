@@ -380,10 +380,6 @@ public final class SodiumTerrain {
 		}
 	}
 
-	static int taskGroupCount(int drawCount) {
-		return (drawCount + VkMeshPipeline.TASK_GROUP_SIZE - 1) / VkMeshPipeline.TASK_GROUP_SIZE;
-	}
-
 	private boolean ensureRegionTable(TerrainRegionRegistry.Entry entry) {
 		long maxStorage = device.core.limits.maxStorageBufferRange() & 0xFFFFFFFFL;
 		long maxEntries = maxStorage / VkMeshPipeline.REGION_RECORD_BYTES;
@@ -443,7 +439,7 @@ public final class SodiumTerrain {
 				&& pendingColor == color && pendingDepth == depth
 				&& pendingProjection.equals(projection) && pendingModelView.equals(modelView)
 				&& pendingMeshBytes + bytes <= maxStorage
-				&& pendingRegionBytes + (long) taskGroupCount(count) * VkMeshPipeline.REGION_GROUP_RECORD_BYTES <= maxStorage;
+				&& pendingRegionBytes + (long) VkMeshPipeline.taskGroupCount(count) * VkMeshPipeline.REGION_GROUP_RECORD_BYTES <= maxStorage;
 		if (pendingEntries != 0 && !compatible) flushMeshBatch();
 
 		if (pendingEntries == 0) {
@@ -459,7 +455,7 @@ public final class SodiumTerrain {
 			pendingColor = color;
 			pendingDepth = depth;
 		}
-		int taskGroups = taskGroupCount(count);
+		int taskGroups = VkMeshPipeline.taskGroupCount(count);
 		long required = pendingMeshBytes + bytes;
 		if (required > pendingStagingCapacity) {
 			long capacity = Math.max(required, Math.max(4096, pendingStagingCapacity << 1));
