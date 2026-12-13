@@ -33,18 +33,19 @@ final class VkBufferArena implements AutoCloseable {
         long buffer() { return page.buffer.handle(); }
 
         /** Device address of this allocation's first byte, or zero on devices without the optional feature. */
-        long deviceAddress(VkCore core) {
-            long base = core.bufferDeviceAddress(page.buffer.handle());
-            return base == 0 ? 0 : base + offset;
+        long deviceAddress() {
+            return page.deviceAddress == 0 ? 0 : page.deviceAddress + offset;
         }
     }
 
     private static final class Page {
         final VkCore.Buffer buffer;
+        final long deviceAddress;
         final TreeMap<Long, Long> free = new TreeMap<>();
 
-        Page(VkCore.Buffer buffer, long size) {
+        Page(VkCore core, VkCore.Buffer buffer, long size) {
             this.buffer = buffer;
+            this.deviceAddress = core.bufferDeviceAddress(buffer.handle());
             free.put(0L, size);
         }
 
@@ -102,7 +103,7 @@ final class VkBufferArena implements AutoCloseable {
             if (allocation != null) return allocation;
         }
         long pageSize = Math.max(PAGE_SIZE, size);
-        Page page = new Page(core.createBuffer(pageSize, usage, false), pageSize);
+        Page page = new Page(core, core.createBuffer(pageSize, usage, false), pageSize);
         pages.add(page);
         Allocation allocation = page.allocate(size);
         if (allocation == null) throw new IllegalStateException("New arena page could not satisfy allocation");
