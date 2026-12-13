@@ -122,14 +122,14 @@ final class VkMeshPipeline implements AutoCloseable {
 				.replace("flat out uint v_Material;", "layout(location = 4) flat out uint v_Material[];")
 				.replace("uniform sampler2D u_LightTex;", "layout(set = 0, binding = 3) uniform sampler2D u_LightTex;")
 				.replace("layout(std140) uniform VeloTerrain", "layout(set = 0, binding = 0, std140) uniform VeloTerrain")
-				.replace("void main() {", "void processVertex(uint vertexIndex, uint outputIndex, DrawCommand draw) {");
+				.replace("void main() {", "void processVertex(uint vertexIndex, uint outputIndex, DrawCommand draw, VertexData vertices, ChunkDataRef chunkData) {");
 		String decode = """
 			uint wordOffset = vertexIndex * 5u;
-			a_Position = uvec2(vertexWords[wordOffset], vertexWords[wordOffset + 1u]);
-			a_Color = unpackUnorm4x8(vertexWords[wordOffset + 2u]);
-			uint textureWord = vertexWords[wordOffset + 3u];
+			a_Position = uvec2(vertices.vertexWords[wordOffset], vertices.vertexWords[wordOffset + 1u]);
+			a_Color = unpackUnorm4x8(vertices.vertexWords[wordOffset + 2u]);
+			uint textureWord = vertices.vertexWords[wordOffset + 3u];
 			a_TexCoord = uvec2(textureWord & 65535u, textureWord >> 16u);
-			uint lightWord = vertexWords[wordOffset + 4u];
+			uint lightWord = vertices.vertexWords[wordOffset + 4u];
 			a_LightAndData = uvec4(lightWord & 255u, (lightWord >> 8u) & 255u,
 					(lightWord >> 16u) & 255u, lightWord >> 24u);
 			""";
@@ -193,7 +193,7 @@ final class VkMeshPipeline implements AutoCloseable {
 				for (uint i = gl_LocalInvocationIndex; i < vertexCount; i += gl_WorkGroupSize.x) {
 					uint index = indices.indexWords[draw.firstIndex + firstIndex + i];
 					uint vertexIndex = uint(int(index) + draw.vertexOffset);
-					processVertex(vertexIndex, i, draw);
+					processVertex(vertexIndex, i, draw, vertices, chunkData);
 				}
 				for (uint primitive = gl_LocalInvocationIndex; primitive < primitiveCount; primitive += gl_WorkGroupSize.x) {
 					gl_PrimitiveTriangleIndicesEXT[primitive] =
