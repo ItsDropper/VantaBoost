@@ -32,6 +32,7 @@ import net.minecraft.client.gl.Framebuffer;
 import net.minecraft.client.gl.GpuSampler;
 import net.minecraft.client.option.TextureFilteringMode;
 import net.minecraft.util.Identifier;
+import org.joml.Matrix4f;
 import org.joml.Matrix4fc;
 import org.lwjgl.system.MemoryStack;
 import org.lwjgl.system.MemoryUtil;
@@ -120,7 +121,19 @@ public final class SodiumTerrain {
 		final Map<String, Integer> offsets = new HashMap<>();
 		ByteBuffer data;
 		final long push = MemoryUtil.nmemCalloc(1, PUSH_BYTES);
+		final Matrix4f projectionMatrix = new Matrix4f();
+		final Matrix4f modelViewMatrix = new Matrix4f();
+		boolean projectionSet;
+		boolean modelViewSet;
 		boolean dirty = true;
+		int vertexStride;
+		String meshTaskSource;
+		String meshVertexSource;
+		String meshFragmentSource;
+		VkMeshPipeline meshPipeline;
+		boolean meshFailed;
+		int meshColorFormat;
+		int meshDepthFormat;
 		VkGpuTextureView color;
 		VkGpuTextureView depth;
 		VkRenderPassImpl.Texture blocks;
@@ -196,6 +209,8 @@ public final class SodiumTerrain {
 		@Override
 		public void setProjectionMatrix(Matrix4fc matrix) {
 			matrix("u_ProjectionMatrix", matrix);
+			projectionMatrix.set(matrix);
+			projectionSet = true;
 			if (drawPack != null) {
 				drawPack.setProjectionMatrix(matrix);
 			}
@@ -204,6 +219,8 @@ public final class SodiumTerrain {
 		@Override
 		public void setModelViewMatrix(Matrix4fc matrix) {
 			matrix("u_ModelViewMatrix", matrix);
+			modelViewMatrix.set(matrix);
+			modelViewSet = true;
 			if (drawPack != null) {
 				drawPack.setModelViewMatrix(matrix);
 			}
@@ -269,6 +286,10 @@ public final class SodiumTerrain {
 		}
 
 		void destroy() {
+			if (meshPipeline != null) {
+				meshPipeline.close();
+				meshPipeline = null;
+			}
 			for (int i = 0; i < packs.length; i++) {
 				if (packs[i] != null) {
 					packs[i].destroy();
@@ -397,12 +418,18 @@ public final class SodiumTerrain {
 		List<VkPipelines.Attribute> attributes = new ArrayList<>();
 		GlVertexAttributeBinding[] bindings = vertexType.getVertexFormat().getShaderBindings();
 		int stride = vertexType.getVertexFormat().getStride();
+		terrain.vertexStride = stride;
 		for (GlVertexAttributeBinding binding : bindings) {
 			attributes.add(new VkPipelines.Attribute(binding.getIndex(), format(binding), binding.getPointer()));
 		}
 		terrain.pipeline = device.pipelines.custom(pass.getPipeline(), declare(vertex, block.toString()),
 				geometry == null ? null : declare(geometry, block.toString()), declare(fragment, block.toString()), INPUTS, attributes.toArray(VkPipelines.Attribute[]::new), stride, PUSH_BYTES,
 				label);
+		if (geometry == null && stride == 20) {
+			terrain.meshTaskSource = VkMeshPipeline.taskShaderSource();
+			terrain.meshVertexSource = VkMeshPipeline.meshShaderSource(vertex, block.toString());
+			terrain.meshFragmentSource = VkMeshPipeline.fragmentShaderSource(fragment, block.toString());
+		}
 		VkPipelines.Binding[] declared = terrain.pipeline.bindings;
 		terrain.slots = new byte[declared.length];
 		for (int i = 0; i < declared.length; i++) {
@@ -604,6 +631,56 @@ public final class SodiumTerrain {
 					| (long) MemoryUtil.memGetInt(baseVertices + (long) i * 4) << 32);
 			MemoryUtil.memPutInt(out + 16, 0);
 			out += 20;
+		}
+		if (!shadowPass && packOverride == null && terrain.drawPack == null && extra == null
+				&& device.core.meshShader && device.core.taskShader && terrain.vertexStride == 20
+				&& terrain.projectionSet && terrain.modelViewSet && terrain.meshTaskSource != null
+				&& tessellation.chunkStorage != null) {
+			long maxStorage = device.core.limits.maxStorageBufferRange() & 0xFFFFFFFFL;
+			long chunkBuffer = commandList.handle(tessellation.chunkStorage);
+			long chunkOffset = SodiumCommands.offset(tessellation.chunkStorage);
+			long chunkRange = Math.min(device.maxUniformRange, tessellation.chunkStorage.size);
+			long vertexRange = vertexStorage.size;
+			long indexRange = indexStorage.size;
+			long drawRange = (long) count * 20;
+			if (chunkRange > 0 && vertexRange > 0 && indexRange > 0 && drawRange <= maxStorage
+					&& vertexRange <= maxStorage && indexRange <= maxStorage
+					&& drawRange <= maxStorage && terrain.data.capacity() <= device.maxUniformRange) {
+				int colorFormat = color.texture().image.format();
+				int depthFormat = depth == null ? 0 : depth.texture().image.format();
+				if (terrain.meshPipeline == null && !terrain.meshFailed) {
+					try {
+						terrain.meshPipeline = new VkMeshPipeline(device.core, terrain.terrainPass.getPipeline(),
+								terrain.meshTaskSource, terrain.meshVertexSource, terrain.meshFragmentSource,
+								colorFormat, depthFormat, "Sodium " + terrain.terrainPass);
+						terrain.meshColorFormat = colorFormat;
+						terrain.meshDepthFormat = depthFormat;
+					} catch (RuntimeException e) {
+						terrain.meshFailed = true;
+						org.slf4j.LoggerFactory.getLogger("vantaboost-vulkan")
+								.warn("GPU-driven terrain unavailable for this pass; using indexed fallback: {}", e.toString());
+					}
+				}
+				if (terrain.meshPipeline != null && (terrain.meshColorFormat != colorFormat || terrain.meshDepthFormat != depthFormat)) {
+					terrain.meshPipeline.close();
+					terrain.meshPipeline = null;
+					terrain.meshFailed = false;
+				}
+				if (terrain.meshPipeline != null) {
+					terrain.meshPipeline.draw(commands,
+							globalsBuffer, globalsOffset, terrain.data.capacity(),
+							chunkBuffer, chunkOffset, chunkRange,
+							terrain.blocks, terrain.light,
+							vertices, vertexOffset, vertexRange,
+							indices, indexOffset, indexRange,
+							indirect.buffer, indirect.offset, drawRange,
+							terrain.projectionMatrix, terrain.modelViewMatrix,
+							MemoryUtil.memGetFloat(terrain.push), MemoryUtil.memGetFloat(terrain.push + 4),
+							MemoryUtil.memGetFloat(terrain.push + 8), MemoryUtil.memGetInt(terrain.push + 12), count);
+					boundPipeline = 0;
+					return;
+				}
+			}
 		}
 		if (device.core.multiDrawIndirect) {
 			vkCmdDrawIndexedIndirect(commands, indirect.buffer, indirect.offset, count, 20);
