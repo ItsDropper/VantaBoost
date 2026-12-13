@@ -1,10 +1,18 @@
 package dev.itsdropper.vantaboost.vulkan.mc;
 
 import java.nio.ByteBuffer;
+import java.nio.ByteOrder;
 import java.nio.LongBuffer;
+import java.util.regex.Pattern;
 
+import com.mojang.blaze3d.pipeline.BlendFunction;
+import com.mojang.blaze3d.pipeline.RenderPipeline;
+import com.mojang.blaze3d.platform.LogicOp;
+import com.mojang.blaze3d.platform.PolygonMode;
 import dev.itsdropper.vantaboost.vulkan.core.ShaderCompiler;
 import dev.itsdropper.vantaboost.vulkan.core.VkCore;
+import org.joml.Matrix4f;
+import org.joml.Matrix4fc;
 import org.lwjgl.system.MemoryStack;
 import org.lwjgl.system.MemoryUtil;
 import org.lwjgl.vulkan.*;
@@ -16,111 +24,267 @@ import static org.lwjgl.vulkan.KHRPushDescriptor.*;
 import static org.lwjgl.vulkan.VK13.*;
 
 /**
- * A small dynamic-rendering mesh-shader pipeline.
+ * GPU-driven Sodium terrain path for the compact 20-byte chunk format.
  *
- * This is deliberately separate from Sodium's current vertex-buffer path: callers can only create it when
- * VK_EXT_mesh_shader is enabled. Devices without the extension continue using SodiumTerrain's ordinary pipeline.
- * Descriptor and push-constant layouts will be added with the GPU-resident chunk-data interface.
+ * One task workgroup is launched per Sodium section draw. It rejects sections outside the camera frustum and emits
+ * mesh workgroups for the surviving draw. Each mesh workgroup expands at most 252 indexed vertices into mesh output.
+ * Shader-pack, shadow, non-compact vertex and unsupported-device paths remain on the conventional renderer.
  */
-public final class VkMeshPipeline implements AutoCloseable {
+final class VkMeshPipeline implements AutoCloseable {
+
+	private static final int PUSH_BYTES = 112;
+	private static final int INDICES_PER_MESH = 252;
+	private static final Pattern LOOSE = Pattern.compile(
+			"(?m)^[ \\t]*uniform[ \\t]+(float|int|uint|bool|vec2|vec3|vec4|ivec2|ivec3|ivec4|mat3|mat4)[ \\t]+(\\w+)[ \\t]*;[^\\n]*$");
 
 	private final VkCore core;
 	private final long descriptorLayout;
 	private final long layout;
 	private final long pipeline;
+	private final Matrix4f clip = new Matrix4f();
 
-	public VkMeshPipeline(VkCore core, String taskSource, String meshSource, String fragmentSource,
+	static String taskShaderSource() {
+		return """
+			#version 460
+			#extension GL_EXT_mesh_shader : require
+			layout(local_size_x = 1) in;
+			struct DrawCommand { uint indexCount; uint instanceCount; uint firstIndex; int vertexOffset; uint firstInstance; };
+			layout(set = 0, binding = 4, std430) readonly buffer VertexData { uint vertexWords[]; };
+			layout(set = 0, binding = 5, std430) readonly buffer IndexData { uint indexWords[]; };
+			layout(set = 0, binding = 6, std430) readonly buffer DrawData { DrawCommand drawCommands[]; };
+		layout(push_constant) uniform VeloPush {
+				vec4 cullPlanes[6];
+				vec3 u_RegionOffset;
+				int u_CurrentTime;
+			};
+			taskPayloadSharedEXT uint veloDrawIndex;
+			void main() {
+				uint drawIndex = gl_WorkGroupID.x;
+				DrawCommand command = drawCommands[drawIndex];
+				if (command.indexCount < 3u) {
+					EmitMeshTasksEXT(0u, 1u, 1u);
+					return;
+				}
+				uint firstVertex = uint(int(indexWords[command.firstIndex]) + command.vertexOffset);
+				uint sectionData = vertexWords[firstVertex * 5u + 4u];
+				uint section = (sectionData >> 24u) & 255u;
+				uvec3 relativeSection = (uvec3(section) >> uvec3(5u, 0u, 2u)) & uvec3(7u, 3u, 7u);
+				vec3 lower = u_RegionOffset + vec3(relativeSection) * 16.0 - vec3(2.0);
+				vec3 upper = lower + vec3(20.0);
+				for (int i = 0; i < 6; i++) {
+					vec3 positive = mix(lower, upper, greaterThanEqual(cullPlanes[i].xyz, vec3(0.0)));
+					if (dot(cullPlanes[i].xyz, positive) + cullPlanes[i].w < 0.0) {
+						EmitMeshTasksEXT(0u, 1u, 1u);
+						return;
+					}
+				}
+				veloDrawIndex = drawIndex;
+				EmitMeshTasksEXT((command.indexCount + 251u) / 252u, 1u, 1u);
+			}
+			""";
+	}
+
+	static String meshShaderSource(String vertexSource, String block) {
+		String meshBlock = block.replace(
+				"layout(push_constant) uniform VeloPush { vec3 u_RegionOffset; int u_CurrentTime; };",
+				"layout(push_constant) uniform VeloPush { vec4 cullPlanes[6]; vec3 u_RegionOffset; int u_CurrentTime; };");
+		String source = declare(vertexSource, meshBlock)
+				.replaceFirst("(?m)^#version[^\\r\\n]*\\R?", "")
+				.replace("in uvec2 a_Position;", "uvec2 a_Position;")
+				.replace("in vec4 a_Color;", "vec4 a_Color;")
+				.replace("in uvec2 a_TexCoord;", "uvec2 a_TexCoord;")
+				.replace("in uvec4 a_LightAndData;", "uvec4 a_LightAndData;")
+				.replace("out vec4 v_Color;", "layout(location = 0) out vec4 v_Color[];")
+				.replace("out vec2 v_TexCoord;", "layout(location = 1) out vec2 v_TexCoord[];")
+				.replace("out vec2 v_FragDistance;", "layout(location = 2) out vec2 v_FragDistance[];")
+				.replace("out float fadeFactor;", "layout(location = 3) out float fadeFactor[];")
+				.replace("flat out uint v_Material;", "layout(location = 4) flat out uint v_Material[];")
+				.replace("uniform sampler2D u_LightTex;", "layout(set = 0, binding = 3) uniform sampler2D u_LightTex;")
+				.replace("layout(std140) uniform ChunkData", "layout(set = 0, binding = 1, std140) uniform ChunkData")
+				.replace("layout(std140) uniform VeloTerrain", "layout(set = 0, binding = 0, std140) uniform VeloTerrain")
+				.replace("void main() {", "void processVertex(uint vertexIndex, uint outputIndex) {");
+		String decode = """
+			uint wordOffset = vertexIndex * 5u;
+			a_Position = uvec2(vertexWords[wordOffset], vertexWords[wordOffset + 1u]);
+			a_Color = unpackUnorm4x8(vertexWords[wordOffset + 2u]);
+			uint textureWord = vertexWords[wordOffset + 3u];
+			a_TexCoord = uvec2(textureWord & 65535u, textureWord >> 16u);
+			uint lightWord = vertexWords[wordOffset + 4u];
+			a_LightAndData = uvec4(lightWord & 255u, (lightWord >> 8u) & 255u,
+					(lightWord >> 16u) & 255u, lightWord >> 24u);
+			""";
+		source = source.replace("_vert_init();", decode + "\n\t_vert_init();")
+				.replace("gl_Position =", "gl_MeshVerticesEXT[outputIndex].gl_Position =")
+				.replace("v_Color =", "v_Color[outputIndex] =")
+				.replace("v_TexCoord =", "v_TexCoord[outputIndex] =")
+				.replace("v_FragDistance =", "v_FragDistance[outputIndex] =")
+				.replace("fadeFactor =", "fadeFactor[outputIndex] =")
+				.replace("v_Material =", "v_Material[outputIndex] =");
+		String declarations = """
+			#version 460
+			#extension GL_EXT_mesh_shader : require
+			layout(local_size_x = 32) in;
+			layout(triangles, max_vertices = 252, max_primitives = 84) out;
+			struct DrawCommand { uint indexCount; uint instanceCount; uint firstIndex; int vertexOffset; uint firstInstance; };
+			layout(set = 0, binding = 4, std430) readonly buffer VertexData { uint vertexWords[]; };
+			layout(set = 0, binding = 5, std430) readonly buffer IndexData { uint indexWords[]; };
+			layout(set = 0, binding = 6, std430) readonly buffer DrawData { DrawCommand drawCommands[]; };
+			taskPayloadSharedEXT uint veloDrawIndex;
+			""";
+		String main = """
+			void main() {
+				DrawCommand command = drawCommands[veloDrawIndex];
+				uint firstIndex = gl_WorkGroupID.x * 252u;
+				if (firstIndex >= command.indexCount) {
+					SetMeshOutputsEXT(0u, 0u);
+					return;
+				}
+				uint vertexCount = min(252u, command.indexCount - firstIndex);
+				vertexCount -= vertexCount % 3u;
+				uint primitiveCount = vertexCount / 3u;
+				SetMeshOutputsEXT(vertexCount, primitiveCount);
+				barrier();
+				for (uint i = gl_LocalInvocationIndex; i < vertexCount; i += gl_WorkGroupSize.x) {
+					uint index = indexWords[command.firstIndex + firstIndex + i];
+					uint vertexIndex = uint(int(index) + command.vertexOffset);
+					processVertex(vertexIndex, i);
+				}
+				for (uint primitive = gl_LocalInvocationIndex; primitive < primitiveCount; primitive += gl_WorkGroupSize.x) {
+					gl_PrimitiveTriangleIndicesEXT[primitive] =
+							uvec3(primitive * 3u, primitive * 3u + 1u, primitive * 3u + 2u);
+				}
+			}
+			""";
+		return declarations + source + "\n" + main;
+	}
+
+	static String fragmentShaderSource(String fragmentSource, String block) {
+		return declare(fragmentSource, block)
+				.replaceFirst("(?m)^#version[^\\r\\n]*\\R?", "#version 460\\n")
+				.replace("in vec4 v_Color;", "layout(location = 0) in vec4 v_Color;")
+				.replace("in vec2 v_TexCoord;", "layout(location = 1) in vec2 v_TexCoord;")
+				.replace("in vec2 v_FragDistance;", "layout(location = 2) in vec2 v_FragDistance;")
+				.replace("in float fadeFactor;", "layout(location = 3) in float fadeFactor;")
+				.replace("flat in uint v_Material;", "layout(location = 4) flat in uint v_Material;")
+				.replace("uniform sampler2D u_BlockTex;", "layout(set = 0, binding = 2) uniform sampler2D u_BlockTex;")
+				.replace("layout(std140) uniform VeloTerrain", "layout(set = 0, binding = 0, std140) uniform VeloTerrain");
+	}
+
+	private static String declare(String source, String block) {
+		String body = LOOSE.matcher(source).replaceAll("");
+		java.util.regex.Matcher main = Pattern.compile(
+				"(?m)^[ \\t]*(?:precision|in|out|uniform|layout|const|struct|vec\\d|uvec\\d|uint|float|void|bool)\\b").matcher(body);
+		int at = main.find() ? main.start() : body.length();
+		return body.substring(0, at) + block + "\n" + body.substring(at);
+	}
+
+	VkMeshPipeline(VkCore core, RenderPipeline state, String taskSource, String meshSource, String fragmentSource,
 			int colorFormat, int depthFormat, String name) {
-		if (!core.meshShader) {
-			throw new UnsupportedOperationException(core.deviceName + " does not support VK_EXT_mesh_shader");
+		if (!core.meshShader || !core.taskShader) {
+			throw new UnsupportedOperationException(core.deviceName + " needs VK_EXT_mesh_shader task+mesh support");
 		}
-		if (taskSource != null && !core.taskShader) {
-			throw new UnsupportedOperationException(core.deviceName + " does not support task shaders");
-		}
-		if (meshSource == null || fragmentSource == null || colorFormat == 0) {
-			throw new IllegalArgumentException("A mesh shader, fragment shader and color format are required");
+		if (colorFormat == 0 || meshSource == null || fragmentSource == null) {
+			throw new IllegalArgumentException("A mesh shader, fragment shader and color target are required");
 		}
 		this.core = core;
-
 		long task = 0;
 		long mesh = 0;
 		long fragment = 0;
-		long createdDescriptorLayout = 0;
+		long createdSet = 0;
 		long createdLayout = 0;
 		long createdPipeline = 0;
 		try (ShaderCompiler compiler = new ShaderCompiler()) {
-			if (taskSource != null) {
-				task = createModule(compiler.compileTask(taskSource, name + ".task"), name + ".task");
-			}
+			task = createModule(compiler.compileTask(taskSource, name + ".task"), name + ".task");
 			mesh = createModule(compiler.compileMesh(meshSource, name + ".mesh"), name + ".mesh");
 			fragment = createModule(compiler.compile(fragmentSource, false, name + ".frag"), name + ".frag");
-
 			try (MemoryStack stack = stackPush()) {
 				LongBuffer handle = stack.mallocLong(1);
-				VkDescriptorSetLayoutBinding.Buffer descriptorBindings = VkDescriptorSetLayoutBinding.calloc(2, stack);
-				int descriptorStages = VK_SHADER_STAGE_MESH_BIT_EXT | (task == 0 ? 0 : VK_SHADER_STAGE_TASK_BIT_EXT);
-				for (int i = 0; i < 2; i++) {
-					descriptorBindings.get(i).binding(i).descriptorType(VK_DESCRIPTOR_TYPE_STORAGE_BUFFER)
-						.descriptorCount(1).stageFlags(descriptorStages);
+				VkDescriptorSetLayoutBinding.Buffer bindings = VkDescriptorSetLayoutBinding.calloc(7, stack);
+				int taskMesh = VK_SHADER_STAGE_TASK_BIT_EXT | VK_SHADER_STAGE_MESH_BIT_EXT;
+				bindings.get(0).binding(0).descriptorType(VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER).descriptorCount(1)
+						.stageFlags(VK_SHADER_STAGE_MESH_BIT_EXT | VK_SHADER_STAGE_FRAGMENT_BIT);
+				bindings.get(1).binding(1).descriptorType(VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER).descriptorCount(1)
+						.stageFlags(VK_SHADER_STAGE_MESH_BIT_EXT);
+				bindings.get(2).binding(2).descriptorType(VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER).descriptorCount(1)
+						.stageFlags(VK_SHADER_STAGE_FRAGMENT_BIT);
+				bindings.get(3).binding(3).descriptorType(VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER).descriptorCount(1)
+						.stageFlags(VK_SHADER_STAGE_MESH_BIT_EXT);
+				for (int i = 4; i < 7; i++) {
+					bindings.get(i).binding(i).descriptorType(VK_DESCRIPTOR_TYPE_STORAGE_BUFFER).descriptorCount(1).stageFlags(taskMesh);
 				}
-				VkDescriptorSetLayoutCreateInfo descriptorInfo = VkDescriptorSetLayoutCreateInfo.calloc(stack).sType$Default()
-						.flags(VK_DESCRIPTOR_SET_LAYOUT_CREATE_PUSH_DESCRIPTOR_BIT_KHR).pBindings(descriptorBindings);
-				check(vkCreateDescriptorSetLayout(core.device, descriptorInfo, null, handle), "mesh descriptor layout " + name);
-				createdDescriptorLayout = handle.get(0);
+				VkDescriptorSetLayoutCreateInfo setInfo = VkDescriptorSetLayoutCreateInfo.calloc(stack).sType$Default()
+						.flags(VK_DESCRIPTOR_SET_LAYOUT_CREATE_PUSH_DESCRIPTOR_BIT_KHR).pBindings(bindings);
+				check(vkCreateDescriptorSetLayout(core.device, setInfo, null, handle), "terrain mesh descriptor layout");
+				createdSet = handle.get(0);
+				VkPushConstantRange.Buffer push = VkPushConstantRange.calloc(1, stack);
+				push.get(0).stageFlags(taskMesh).offset(0).size(PUSH_BYTES);
 				VkPipelineLayoutCreateInfo layoutInfo = VkPipelineLayoutCreateInfo.calloc(stack).sType$Default()
-						.pSetLayouts(stack.longs(createdDescriptorLayout));
-				check(vkCreatePipelineLayout(core.device, layoutInfo, null, handle), "mesh pipeline layout " + name);
+						.pSetLayouts(stack.longs(createdSet)).pPushConstantRanges(push);
+				check(vkCreatePipelineLayout(core.device, layoutInfo, null, handle), "terrain mesh pipeline layout");
 				createdLayout = handle.get(0);
 
-				int stageCount = task == 0 ? 2 : 3;
-				VkPipelineShaderStageCreateInfo.Buffer stages = VkPipelineShaderStageCreateInfo.calloc(stageCount, stack);
+				VkPipelineShaderStageCreateInfo.Buffer stages = VkPipelineShaderStageCreateInfo.calloc(3, stack);
 				ByteBuffer entry = stack.UTF8("main");
-				int stage = 0;
-				if (task != 0) {
-					stages.get(stage++).sType$Default().stage(VK_SHADER_STAGE_TASK_BIT_EXT).module(task).pName(entry);
-				}
-				stages.get(stage++).sType$Default().stage(VK_SHADER_STAGE_MESH_BIT_EXT).module(mesh).pName(entry);
-				stages.get(stage).sType$Default().stage(VK_SHADER_STAGE_FRAGMENT_BIT).module(fragment).pName(entry);
+				stages.get(0).sType$Default().stage(VK_SHADER_STAGE_TASK_BIT_EXT).module(task).pName(entry);
+				stages.get(1).sType$Default().stage(VK_SHADER_STAGE_MESH_BIT_EXT).module(mesh).pName(entry);
+				stages.get(2).sType$Default().stage(VK_SHADER_STAGE_FRAGMENT_BIT).module(fragment).pName(entry);
 
 				VkPipelineViewportStateCreateInfo viewport = VkPipelineViewportStateCreateInfo.calloc(stack).sType$Default()
 						.viewportCount(1).scissorCount(1);
 				VkPipelineRasterizationStateCreateInfo raster = VkPipelineRasterizationStateCreateInfo.calloc(stack).sType$Default()
-						.polygonMode(VK_POLYGON_MODE_FILL).cullMode(VK_CULL_MODE_NONE)
-						.frontFace(VK_FRONT_FACE_CLOCKWISE).lineWidth(1f);
+					.polygonMode(state.getPolygonMode() == PolygonMode.WIREFRAME && core.fillModeNonSolid
+							? VK_POLYGON_MODE_LINE : VK_POLYGON_MODE_FILL)
+					.cullMode(state.isCull() ? VK_CULL_MODE_BACK_BIT : VK_CULL_MODE_NONE)
+					.frontFace(VK_FRONT_FACE_CLOCKWISE).lineWidth(1f);
+				if (state.getDepthBiasConstant() != 0 || state.getDepthBiasScaleFactor() != 0) {
+					raster.depthBiasEnable(true).depthBiasConstantFactor(state.getDepthBiasConstant())
+						.depthBiasSlopeFactor(state.getDepthBiasScaleFactor());
+				}
 				VkPipelineMultisampleStateCreateInfo multisample = VkPipelineMultisampleStateCreateInfo.calloc(stack).sType$Default()
-						.rasterizationSamples(VK_SAMPLE_COUNT_1_BIT);
-				boolean hasDepth = depthFormat != 0;
+					.rasterizationSamples(VK_SAMPLE_COUNT_1_BIT);
+				boolean test = depthFormat != 0 && state.getDepthTestFunction() != com.mojang.blaze3d.platform.DepthTestFunction.NO_DEPTH_TEST;
 				VkPipelineDepthStencilStateCreateInfo depth = VkPipelineDepthStencilStateCreateInfo.calloc(stack).sType$Default()
-						.depthTestEnable(hasDepth).depthWriteEnable(hasDepth).depthCompareOp(VK_COMPARE_OP_LESS_OR_EQUAL);
+					.depthTestEnable(test).depthWriteEnable(test && state.isWriteDepth())
+					.depthCompareOp(VkFormats.compare(state.getDepthTestFunction()));
+				boolean logic = state.getColorLogic() == LogicOp.OR_REVERSE && core.logicOp;
 				VkPipelineColorBlendAttachmentState.Buffer attachment = VkPipelineColorBlendAttachmentState.calloc(1, stack);
-				attachment.get(0).colorWriteMask(VK_COLOR_COMPONENT_R_BIT | VK_COLOR_COMPONENT_G_BIT
-						| VK_COLOR_COMPONENT_B_BIT | VK_COLOR_COMPONENT_A_BIT);
+				attachment.get(0).colorWriteMask((state.isWriteColor()
+						? VK_COLOR_COMPONENT_R_BIT | VK_COLOR_COMPONENT_G_BIT | VK_COLOR_COMPONENT_B_BIT : 0)
+						| (state.isWriteAlpha() ? VK_COLOR_COMPONENT_A_BIT : 0));
+				if (!logic && state.getBlendFunction().isPresent()) {
+					BlendFunction blend = state.getBlendFunction().get();
+					attachment.get(0).blendEnable(true)
+							.srcColorBlendFactor(VkFormats.factor(blend.sourceColor().name()))
+							.dstColorBlendFactor(VkFormats.factor(blend.destColor().name()))
+							.srcAlphaBlendFactor(VkFormats.factor(blend.sourceAlpha().name()))
+							.dstAlphaBlendFactor(VkFormats.factor(blend.destAlpha().name()))
+							.colorBlendOp(VK_BLEND_OP_ADD).alphaBlendOp(VK_BLEND_OP_ADD);
+				}
 				VkPipelineColorBlendStateCreateInfo blend = VkPipelineColorBlendStateCreateInfo.calloc(stack).sType$Default()
 						.pAttachments(attachment);
-			VkPipelineDynamicStateCreateInfo dynamic = VkPipelineDynamicStateCreateInfo.calloc(stack).sType$Default()
-						.pDynamicStates(stack.ints(VK_DYNAMIC_STATE_VIEWPORT, VK_DYNAMIC_STATE_SCISSOR));
-			VkPipelineRenderingCreateInfo rendering = VkPipelineRenderingCreateInfo.calloc(stack).sType$Default()
-						.colorAttachmentCount(1).pColorAttachmentFormats(stack.ints(colorFormat))
-						.depthAttachmentFormat(depthFormat);
-
+				if (logic) blend.logicOpEnable(true).logicOp(VK_LOGIC_OP_OR_REVERSE);
+				VkPipelineDynamicStateCreateInfo dynamic = VkPipelineDynamicStateCreateInfo.calloc(stack).sType$Default()
+					.pDynamicStates(stack.ints(VK_DYNAMIC_STATE_VIEWPORT, VK_DYNAMIC_STATE_SCISSOR));
+				VkPipelineRenderingCreateInfo rendering = VkPipelineRenderingCreateInfo.calloc(stack).sType$Default()
+					.colorAttachmentCount(1).pColorAttachmentFormats(stack.ints(colorFormat)).depthAttachmentFormat(depthFormat);
 				VkGraphicsPipelineCreateInfo.Buffer info = VkGraphicsPipelineCreateInfo.calloc(1, stack);
-				info.get(0).sType$Default().pNext(rendering.address()).pStages(stages)
-						.pViewportState(viewport).pRasterizationState(raster).pMultisampleState(multisample)
-						.pDepthStencilState(depth).pColorBlendState(blend).pDynamicState(dynamic).layout(createdLayout);
-				check(vkCreateGraphicsPipelines(core.device, 0, info, null, handle), "mesh graphics pipeline " + name);
+				info.get(0).sType$Default().pNext(rendering.address()).pStages(stages).pViewportState(viewport)
+						.pRasterizationState(raster).pMultisampleState(multisample).pDepthStencilState(depth)
+						.pColorBlendState(blend).pDynamicState(dynamic).layout(createdLayout);
+				check(vkCreateGraphicsPipelines(core.device, 0, info, null, handle), "terrain mesh pipeline " + name);
 				createdPipeline = handle.get(0);
 			}
 		} catch (RuntimeException e) {
 			if (createdPipeline != 0) vkDestroyPipeline(core.device, createdPipeline, null);
 			if (createdLayout != 0) vkDestroyPipelineLayout(core.device, createdLayout, null);
-			if (createdDescriptorLayout != 0) vkDestroyDescriptorSetLayout(core.device, createdDescriptorLayout, null);
+			if (createdSet != 0) vkDestroyDescriptorSetLayout(core.device, createdSet, null);
 			throw e;
 		} finally {
 			if (task != 0) vkDestroyShaderModule(core.device, task, null);
 			if (mesh != 0) vkDestroyShaderModule(core.device, mesh, null);
 			if (fragment != 0) vkDestroyShaderModule(core.device, fragment, null);
 		}
-		descriptorLayout = createdDescriptorLayout;
+		descriptorLayout = createdSet;
 		layout = createdLayout;
 		pipeline = createdPipeline;
 	}
@@ -129,39 +293,61 @@ public final class VkMeshPipeline implements AutoCloseable {
 		try (MemoryStack stack = stackPush()) {
 			LongBuffer handle = stack.mallocLong(1);
 			check(vkCreateShaderModule(core.device, VkShaderModuleCreateInfo.calloc(stack).sType$Default().pCode(code), null, handle),
-					"shader module " + name);
+					"terrain shader module " + name);
 			return handle.get(0);
 		} finally {
 			MemoryUtil.memFree(code);
 		}
 	}
 
-	/**
-	 * Binds the Sodium region's existing vertex/index allocations as read-only shader data and emits mesh workgroups.
-	 * Both buffers must have VK_BUFFER_USAGE_STORAGE_BUFFER_BIT and remain alive through command submission.
-	 */
-	public void draw(VkCommandBuffer commandBuffer, long vertexBuffer, long vertexOffset, long vertexRange,
-			long indexBuffer, long indexOffset, long indexRange, int groupsX, int groupsY, int groupsZ) {
-		if (vertexBuffer == 0 || indexBuffer == 0 || vertexRange <= 0 || indexRange <= 0) {
-			throw new IllegalArgumentException("Mesh shader input buffers and ranges must be valid");
-		}
-		if (groupsX <= 0 || groupsY <= 0 || groupsZ <= 0) {
-			throw new IllegalArgumentException("Mesh workgroup counts must be positive");
-		}
+	void draw(VkCommandBuffer commands,
+			long globalsBuffer, long globalsOffset, long globalsRange,
+			long chunkBuffer, long chunkOffset, long chunkRange,
+			VkRenderPassImpl.Texture blocks, VkRenderPassImpl.Texture light,
+			long vertexBuffer, long vertexOffset, long vertexRange,
+			long indexBuffer, long indexOffset, long indexRange,
+			long drawBuffer, long drawOffset, long drawRange,
+			Matrix4fc projection, Matrix4fc modelView, float regionX, float regionY, float regionZ, int currentTime,
+			int drawCount) {
 		try (MemoryStack stack = stackPush()) {
-			VkDescriptorBufferInfo.Buffer vertexInfo = VkDescriptorBufferInfo.calloc(1, stack);
-			vertexInfo.get(0).buffer(vertexBuffer).offset(vertexOffset).range(vertexRange);
-			VkDescriptorBufferInfo.Buffer indexInfo = VkDescriptorBufferInfo.calloc(1, stack);
-			indexInfo.get(0).buffer(indexBuffer).offset(indexOffset).range(indexRange);
-			VkWriteDescriptorSet.Buffer writes = VkWriteDescriptorSet.calloc(2, stack);
-			writes.get(0).sType$Default().dstBinding(0).descriptorType(VK_DESCRIPTOR_TYPE_STORAGE_BUFFER)
-					.descriptorCount(1).pBufferInfo(vertexInfo);
-			writes.get(1).sType$Default().dstBinding(1).descriptorType(VK_DESCRIPTOR_TYPE_STORAGE_BUFFER)
-					.descriptorCount(1).pBufferInfo(indexInfo);
-			vkCmdPushDescriptorSetKHR(commandBuffer, VK_PIPELINE_BIND_POINT_GRAPHICS, layout, 0, writes);
+			VkDescriptorBufferInfo.Buffer buffers = VkDescriptorBufferInfo.calloc(5, stack);
+			buffers.get(0).buffer(globalsBuffer).offset(globalsOffset).range(globalsRange);
+			buffers.get(1).buffer(chunkBuffer).offset(chunkOffset).range(chunkRange);
+			buffers.get(2).buffer(vertexBuffer).offset(vertexOffset).range(vertexRange);
+			buffers.get(3).buffer(indexBuffer).offset(indexOffset).range(indexRange);
+			buffers.get(4).buffer(drawBuffer).offset(drawOffset).range(drawRange);
+			VkDescriptorImageInfo.Buffer images = VkDescriptorImageInfo.calloc(2, stack);
+			images.get(0).sampler(blocks.sampler().handle).imageView(blocks.view().sampled).imageLayout(VK_IMAGE_LAYOUT_GENERAL);
+			images.get(1).sampler(light.sampler().handle).imageView(light.view().sampled).imageLayout(VK_IMAGE_LAYOUT_GENERAL);
+			VkWriteDescriptorSet.Buffer writes = VkWriteDescriptorSet.calloc(7, stack);
+			writes.get(0).sType$Default().dstBinding(0).descriptorType(VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER).descriptorCount(1).pBufferInfo(buffers.get(0));
+			writes.get(1).sType$Default().dstBinding(1).descriptorType(VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER).descriptorCount(1).pBufferInfo(buffers.get(1));
+			writes.get(2).sType$Default().dstBinding(2).descriptorType(VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER).descriptorCount(1).pImageInfo(images.get(0));
+			writes.get(3).sType$Default().dstBinding(3).descriptorType(VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER).descriptorCount(1).pImageInfo(images.get(1));
+			for (int i = 4; i < 7; i++) {
+				writes.get(i).sType$Default().dstBinding(i).descriptorType(VK_DESCRIPTOR_TYPE_STORAGE_BUFFER).descriptorCount(1)
+						.pBufferInfo(buffers.get(i - 2));
+			}
+			vkCmdPushDescriptorSetKHR(commands, VK_PIPELINE_BIND_POINT_GRAPHICS, layout, 0, writes);
+
+			clip.set(projection).mul(modelView);
+			ByteBuffer push = stack.calloc(PUSH_BYTES).order(ByteOrder.nativeOrder());
+			plane(push, 0, clip.m03() + clip.m00(), clip.m13() + clip.m10(), clip.m23() + clip.m20(), clip.m33() + clip.m30());
+			plane(push, 1, clip.m03() - clip.m00(), clip.m13() - clip.m10(), clip.m23() - clip.m20(), clip.m33() - clip.m30());
+			plane(push, 2, clip.m03() + clip.m01(), clip.m13() + clip.m11(), clip.m23() + clip.m21(), clip.m33() + clip.m31());
+			plane(push, 3, clip.m03() - clip.m01(), clip.m13() - clip.m11(), clip.m23() - clip.m21(), clip.m33() - clip.m31());
+			plane(push, 4, clip.m02(), clip.m12(), clip.m22(), clip.m32());
+			plane(push, 5, clip.m03() - clip.m02(), clip.m13() - clip.m12(), clip.m23() - clip.m22(), clip.m33() - clip.m32());
+			push.putFloat(96, regionX).putFloat(100, regionY).putFloat(104, regionZ).putInt(108, currentTime);
+			vkCmdPushConstants(commands, layout, VK_SHADER_STAGE_TASK_BIT_EXT | VK_SHADER_STAGE_MESH_BIT_EXT, 0, push);
 		}
-		vkCmdBindPipeline(commandBuffer, VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline);
-		vkCmdDrawMeshTasksEXT(commandBuffer, groupsX, groupsY, groupsZ);
+		vkCmdBindPipeline(commands, VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline);
+		vkCmdDrawMeshTasksEXT(commands, drawCount, 1, 1);
+	}
+
+	private static void plane(ByteBuffer target, int index, float x, float y, float z, float w) {
+		int at = index * 16;
+		target.putFloat(at, x).putFloat(at + 4, y).putFloat(at + 8, z).putFloat(at + 12, w);
 	}
 
 	@Override
