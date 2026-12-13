@@ -63,7 +63,9 @@ final class VkMeshPipeline implements AutoCloseable {
 				uint64_t vertexAddress;
 				uint64_t indexAddress;
 				uint64_t chunkAddress;
-				vec3 regionOffset;
+				float regionX;
+				float regionY;
+				float regionZ;
 				int currentTime;
 			};
 			layout(set = 0, binding = 6, std430) readonly buffer DrawData { DrawCommand drawCommands[]; };
@@ -102,7 +104,7 @@ final class VkMeshPipeline implements AutoCloseable {
 					uint sectionData = vertices.vertexWords[firstVertex * 5u + 4u];
 					uint section = (sectionData >> 24u) & 255u;
 					uvec3 relativeSection = (uvec3(section) >> uvec3(5u, 0u, 2u)) & uvec3(7u, 3u, 7u);
-					vec3 lower = region.regionOffset + vec3(relativeSection) * 16.0 - vec3(2.0);
+					vec3 lower = vec3(region.regionX, region.regionY, region.regionZ) + vec3(relativeSection) * 16.0 - vec3(2.0);
 					vec3 upper = lower + vec3(20.0);
 					for (int i = 0; i < 6; i++) {
 						vec3 positive = mix(lower, upper, greaterThanEqual(cullPlanes[i].xyz, vec3(0.0)));
@@ -183,7 +185,9 @@ final class VkMeshPipeline implements AutoCloseable {
 				uint64_t vertexAddress;
 				uint64_t indexAddress;
 				uint64_t chunkAddress;
-				vec3 regionOffset;
+				float regionX;
+				float regionY;
+				float regionZ;
 				int currentTime;
 			};
 			layout(set = 0, binding = 6, std430) readonly buffer DrawData { DrawCommand drawCommands[]; };
@@ -196,8 +200,7 @@ final class VkMeshPipeline implements AutoCloseable {
 				uint visibleCount;
 			};
 			taskPayloadSharedEXT VeloTaskPayload veloPayload;
-			RegionCommand drawRegion = regionCommands[draw.regionIndex];
-			#define u_RegionOffset drawRegion.regionOffset
+			#define u_RegionOffset vec3(drawRegion.regionX, drawRegion.regionY, drawRegion.regionZ)
 			#define u_CurrentTime drawRegion.currentTime
 			%CHUNK_MACROS%
 			""";
