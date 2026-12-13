@@ -23,8 +23,27 @@ jobs:
         uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: "9.4.0"
-      - name: Build and test
-        run: gradle --no-daemon clean build
+      - name: Build and test with Gradle performance profiling
+        run: gradle --no-daemon --profile clean build
+      - name: Capture CI benchmark environment
+        if: always()
+        shell: bash
+        run: |
+          mkdir -p build/ci-performance
+          {
+            echo "commit=$(git rev-parse HEAD)"
+            echo "runner_os=$RUNNER_OS"
+            echo "runner_arch=$RUNNER_ARCH"
+            echo "java_version=$(java -version 2>&1 | head -n 1)"
+            echo "gradle_version=$(gradle --version | grep '^Gradle ' | head -n 1)"
+            echo "timestamp_utc=$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+            echo
+            echo "CPU:"
+            lscpu || true
+            echo
+            echo "Memory:"
+            free -h || true
+          } > build/ci-performance/environment.txt
       - name: Install virtual display
         run: sudo apt-get update && sudo apt-get install -y xvfb
       - name: Smoke-test client mixin application
@@ -35,6 +54,15 @@ jobs:
         run: LIBGL_ALWAYS_SOFTWARE=1 timeout 300s gradle --no-daemon :runClient -PvantaboostCiSmokeBlockOnly=true
       - name: Smoke-test default disabled mixin path
         run: LIBGL_ALWAYS_SOFTWARE=1 timeout 300s gradle --no-daemon :runClient -PvantaboostCiSmokeDisabled=true
+      - name: Upload CI performance profile
+        uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: vantaboost-ci-performance-${{ github.sha }}
+          path: |
+            build/reports/profile/
+            build/ci-performance/
+          if-no-files-found: warn
       - name: Upload JAR
         uses: actions/upload-artifact@v4
         if: success()
