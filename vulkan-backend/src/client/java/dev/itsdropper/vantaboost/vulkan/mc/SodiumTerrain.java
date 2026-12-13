@@ -318,40 +318,17 @@ public final class SodiumTerrain {
 	private long globalsSubmission;
 	private Terrain globalsOwner;
 
-	/** One compatible pass-level mesh dispatch assembled from the per-region draw tables. */
-	private static final class PendingMeshDraw {
-		final VkCommandBuffer commands;
-		final VkMeshPipeline pipeline;
-		final long globalsBuffer, globalsOffset, globalsRange;
-		final VkRenderPassImpl.Texture blocks, light;
-		final Matrix4f projection, modelView;
-		final VkGpuTextureView color, depth;
-		final long sourceAddress;
-		final long bytes;
-		final int count;
-
-		PendingMeshDraw(VkCommandBuffer commands, VkMeshPipeline pipeline, long globalsBuffer, long globalsOffset,
-				long globalsRange, VkRenderPassImpl.Texture blocks, VkRenderPassImpl.Texture light,
-				Matrix4fc projection, Matrix4fc modelView, VkGpuTextureView color, VkGpuTextureView depth,
-				long sourceAddress, long bytes, int count) {
-			this.commands = commands;
-			this.pipeline = pipeline;
-			this.globalsBuffer = globalsBuffer;
-			this.globalsOffset = globalsOffset;
-			this.globalsRange = globalsRange;
-			this.blocks = blocks;
-			this.light = light;
-			this.projection = new Matrix4f(projection);
-			this.modelView = new Matrix4f(modelView);
-			this.color = color;
-			this.depth = depth;
-			this.sourceAddress = sourceAddress;
-			this.bytes = bytes;
-			this.count = count;
-		}
-	}
-
-	private final List<PendingMeshDraw> pendingMeshDraws = new ArrayList<>();
+	/** Reusable pass-level mesh batch state. The hot path stores primitive source ranges, not per-region objects. */
+	private VkCommandBuffer pendingCommands;
+	private VkMeshPipeline pendingPipeline;
+	private long pendingGlobalsBuffer, pendingGlobalsOffset, pendingGlobalsRange;
+	private VkRenderPassImpl.Texture pendingBlocks, pendingLight;
+	private final Matrix4f pendingProjection = new Matrix4f();
+	private final Matrix4f pendingModelView = new Matrix4f();
+	private VkGpuTextureView pendingColor, pendingDepth;
+	private long[] pendingSources = new long[64];
+	private long[] pendingRanges = new long[64];
+	private int pendingEntries;
 	private long pendingMeshBytes;
 	private int pendingMeshCount;
 	private final long descriptors = MemoryUtil.nmemCalloc(16, VkPipelines.DESCRIPTOR_STRIDE);
@@ -360,33 +337,33 @@ public final class SodiumTerrain {
 		this.device = device;
 	}
 
-
 	/** Flushes compatible region tables as one GPU task/mesh dispatch. Render-thread only. */
 	public void flushMeshBatch() {
-		if (pendingMeshDraws.isEmpty()) return;
-		PendingMeshDraw first = pendingMeshDraws.get(0);
+		if (pendingEntries == 0) return;
 		VkStream.Slice aggregate = device.stream.allocateForGpu(pendingMeshBytes);
 		long destination = aggregate.address;
-		for (PendingMeshDraw draw : pendingMeshDraws) {
-			MemoryUtil.memCopy(draw.sourceAddress, destination, draw.bytes);
-			destination += draw.bytes;
+		for (int i = 0; i < pendingEntries; i++) {
+			MemoryUtil.memCopy(pendingSources[i], destination, pendingRanges[i]);
+			destination += pendingRanges[i];
 		}
-		first.pipeline.draw(first.commands,
-				first.globalsBuffer, first.globalsOffset, first.globalsRange,
-				first.blocks, first.light,
+		pendingPipeline.draw(pendingCommands,
+				pendingGlobalsBuffer, pendingGlobalsOffset, pendingGlobalsRange,
+				pendingBlocks, pendingLight,
 				aggregate.buffer, aggregate.offset, pendingMeshBytes,
-				first.projection, first.modelView, pendingMeshCount);
-		device.stream.statDraws -= pendingMeshDraws.size() - 1;
-		pendingMeshDraws.clear();
+				pendingProjection, pendingModelView, pendingMeshCount);
+		device.stream.statDraws -= pendingEntries - 1;
+		pendingEntries = 0;
 		pendingMeshBytes = 0;
 		pendingMeshCount = 0;
+		pendingCommands = null;
+		pendingPipeline = null;
+		pendingBlocks = pendingLight = null;
+		pendingColor = pendingDepth = null;
 		boundPipeline = 0;
 	}
 
 	private void flushMeshBatchUnlessTarget(VkGpuTextureView color, VkGpuTextureView depth) {
-		if (pendingMeshDraws.isEmpty()) return;
-		PendingMeshDraw first = pendingMeshDraws.get(0);
-		if (first.color != color || first.depth != depth) flushMeshBatch();
+		if (pendingEntries != 0 && (pendingColor != color || pendingDepth != depth)) flushMeshBatch();
 	}
 
 	private void queueMeshDraw(VkCommandBuffer commands, VkMeshPipeline pipeline,
@@ -395,19 +372,36 @@ public final class SodiumTerrain {
 			long sourceAddress, long bytes, Matrix4fc projection, Matrix4fc modelView,
 			VkGpuTextureView color, VkGpuTextureView depth, int count) {
 		long maxStorage = device.core.limits.maxStorageBufferRange() & 0xFFFFFFFFL;
-		PendingMeshDraw first = pendingMeshDraws.isEmpty() ? null : pendingMeshDraws.get(0);
-		boolean compatible = first != null
-				&& first.commands == commands && first.pipeline == pipeline
-				&& first.globalsBuffer == globalsBuffer && first.globalsOffset == globalsOffset
-				&& first.globalsRange == globalsRange && first.blocks == blocks && first.light == light
-				&& first.color == color && first.depth == depth
-				&& first.projection.equals(projection) && first.modelView.equals(modelView)
+		boolean compatible = pendingEntries != 0
+				&& pendingCommands == commands && pendingPipeline == pipeline
+				&& pendingGlobalsBuffer == globalsBuffer && pendingGlobalsOffset == globalsOffset
+				&& pendingGlobalsRange == globalsRange && pendingBlocks == blocks && pendingLight == light
+				&& pendingColor == color && pendingDepth == depth
+				&& pendingProjection.equals(projection) && pendingModelView.equals(modelView)
 				&& pendingMeshBytes + bytes <= maxStorage;
-		if (!compatible && first != null) {
-			flushMeshBatch();
+		if (pendingEntries != 0 && !compatible) flushMeshBatch();
+
+		if (pendingEntries == 0) {
+			pendingCommands = commands;
+			pendingPipeline = pipeline;
+			pendingGlobalsBuffer = globalsBuffer;
+			pendingGlobalsOffset = globalsOffset;
+			pendingGlobalsRange = globalsRange;
+			pendingBlocks = blocks;
+			pendingLight = light;
+			pendingProjection.set(projection);
+			pendingModelView.set(modelView);
+			pendingColor = color;
+			pendingDepth = depth;
 		}
-		pendingMeshDraws.add(new PendingMeshDraw(commands, pipeline, globalsBuffer, globalsOffset, globalsRange,
-				blocks, light, projection, modelView, color, depth, sourceAddress, bytes, count));
+		if (pendingEntries == pendingSources.length) {
+			int capacity = pendingSources.length << 1;
+			pendingSources = java.util.Arrays.copyOf(pendingSources, capacity);
+			pendingRanges = java.util.Arrays.copyOf(pendingRanges, capacity);
+		}
+		pendingSources[pendingEntries] = sourceAddress;
+		pendingRanges[pendingEntries] = bytes;
+		pendingEntries++;
 		pendingMeshBytes += bytes;
 		pendingMeshCount += count;
 	}
