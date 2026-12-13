@@ -524,3 +524,26 @@ The initial repository commit established project structure only and made no per
 Polydium advertises a Vulkan backport for Minecraft 1.21.11 and Sodium compatibility. Its repository is licensed under PolyForm Shield 1.0.0, whose non-compete clause creates a material licensing conflict for integrating its implementation into an independent competing performance mod. VantaBoost will not copy, derive from, bundle, or add a runtime/API dependency on Polydium without explicit permission and appropriate review.
 
 A genuine in-tree Vulkan backend is not a small mixin optimization. It requires a coherent graphics-device, resource, pipeline, command submission, synchronization, swapchain, shader, reload, and Sodium/mod compatibility implementation. No Vulkan backend is implemented by VB-R25. See [VULKAN_BACKEND.md](VULKAN_BACKEND.md) for the independent implementation gates.
+
+
+### [VB-R26] Audit an independently licensed 1.21.11 Vulkan/Sodium implementation
+
+- Status: Investigating — source audit only; no VantaBoost renderer code changed
+- Target Minecraft version: 1.21.11, Fabric, Java 21
+- Subsystem: Graphics backend, swapchain, GPU resources, shader pipelines, Sodium terrain
+- Relevant source paths: VantaBoost `build.gradle`, `gradle.properties`, `docs/VULKAN_BACKEND.md`; external Velo Client `vulkan/java/net/veloclient/velo/vk/` and its root `build.gradle.kts`
+- External source: [velo345/velo-client](https://github.com/velo345/velo-client), [MIT license](https://github.com/velo345/velo-client/blob/main/LICENSE)
+- Evidence: The external 1.21.11 source tree contains a Vulkan `GpuDevice`, command encoder, resource wrappers, pipeline compiler, submission stream, swapchain presenter, timer pool, and Sodium 0.8 terrain adapter. Its build selects LWJGL 3.3.3 and includes Vulkan, shaderc, and VMA modules for 1.21.11.
+- Root cause: The previous feasibility note treated a separately licensed backend as a future prerequisite. A concrete MIT-licensed implementation for the same Minecraft target already exists.
+- Porting risk: The external project couples the backend to its own client lifecycle and uses Yarn-mapped Minecraft names in several integration points. VantaBoost uses official Mojang mappings. Its renderer cannot be dropped into this repository as-is.
+- Hypothesis: A careful source/mapping audit of this implementation can reduce the cost and uncertainty of an independent VantaBoost integration, provided every target is verified against the resolved 1.21.11 game jar and the license notice is retained for any reused code.
+- Proposed mechanism: Audit exact 1.21.11 source revision, map call sites, isolate Velo-specific dependencies, and port the device/bootstrap/Sodium boundaries into VantaBoost-owned lifecycle code in independently verifiable stages.
+- Expected metrics: No performance claim at this stage. The audit identifies implementation scope only.
+- Correctness constraints: Backend selection must happen before GLFW creates an OpenGL context; OpenGL fallback must remain available; no guessed mixin targets; Sodium terrain rendering must preserve vertex formats, shader semantics, ordering, and GPU resource lifetime.
+- Compatibility risks: Vulkan 1.3 feature requirements, driver variance, LWJGL native packaging, Yarn-to-official mapping differences, GL-dependent mods, shader packs, and Sodium internal API fragility.
+- Implementation commit: None yet.
+- Benchmark scenarios and repetitions: Not applicable until a VantaBoost Vulkan renderer exists.
+- Before/after distributions: None.
+- Validation evidence: External source tree and build configuration inspected; no VantaBoost code/build/runtime validation performed for Vulkan.
+- Rollback condition: Do not merge a partial renderer that cannot complete a vanilla clear/present lifecycle or that breaks the OpenGL fallback.
+- Decision and rationale: Continue investigation using this source as a technical reference. This entry is not an implementation or a performance acceptance.
