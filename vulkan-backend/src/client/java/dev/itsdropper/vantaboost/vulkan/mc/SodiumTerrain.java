@@ -303,6 +303,7 @@ public final class SodiumTerrain {
 	}
 
 	private final VkGpuDevice device;
+	private final TerrainRegionRegistry regions = new TerrainRegionRegistry();
 	private final Map<TerrainRenderPass, Program> programs = new IdentityHashMap<>();
 	private Terrain active;
 
@@ -617,6 +618,18 @@ public final class SodiumTerrain {
 			boundIndexOffset = indexOffset;
 		}
 
+		// Keep stable residency metadata independently of the transient per-frame indirect command buffer.
+		SodiumCommands.Storage chunkStorage = tessellation.chunkStorage;
+		long chunkBuffer = chunkStorage == null ? 0 : commandList.handle(chunkStorage);
+		long chunkOffset = chunkStorage == null ? 0 : SodiumCommands.offset(chunkStorage);
+		long chunkSize = chunkStorage == null ? 0 : chunkStorage.size;
+		regions.upsert(tessellation,
+				MemoryUtil.memGetFloat(terrain.push), MemoryUtil.memGetFloat(terrain.push + 4),
+				MemoryUtil.memGetFloat(terrain.push + 8), count,
+				vertices, vertexOffset, vertexStorage.size,
+				indices, indexOffset, indexStorage.size,
+				chunkBuffer, chunkOffset, chunkSize);
+
 		// glMultiDrawElementsBaseVertex's arrays as indirect commands
 		int shift = Integer.numberOfTrailingZeros(indexType.getStride());
 		VkStream.Slice indirect = stream.allocateForGpu((long) count * 20);
@@ -721,8 +734,21 @@ public final class SodiumTerrain {
 		globalsOwner = null;
 	}
 
+	void removeRegion(SodiumTessellation tessellation) {
+		regions.remove(tessellation);
+	}
+
+	int residentRegionCount() {
+		return regions.size();
+	}
+
+	long regionGeneration() {
+		return regions.generation();
+	}
+
 	void close() {
 		clear();
+		regions.clear();
 		MemoryUtil.nmemFree(descriptors);
 	}
 }
