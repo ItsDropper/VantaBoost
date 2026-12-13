@@ -13,7 +13,7 @@ import static org.lwjgl.vulkan.VK13.*;
 /** Pairs of timestamp queries. */
 final class VkTimerPool {
 
-	private static final int SLOTS = 64;
+	private static final int SLOTS = 256;
 
 	final VkStream stream;
 	final long handle;
@@ -33,18 +33,26 @@ final class VkTimerPool {
 	}
 
 	VkGpuQueryImpl begin() {
+		return begin(VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT);
+	}
+
+	VkGpuQueryImpl begin(int stage) {
 		Integer slot = free.pollFirst();
 		if (slot == null) {
 			return new VkGpuQueryImpl(this, -1); // never gets a result
 		}
 		vkResetQueryPool(stream.core.device, handle, slot * 2, 2);
-		vkCmdWriteTimestamp(stream.cmd(), VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT, handle, slot * 2);
+		vkCmdWriteTimestamp(stream.cmd(), stage, handle, slot * 2);
 		return new VkGpuQueryImpl(this, slot);
 	}
 
 	void end(VkGpuQueryImpl query) {
+		end(query, VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT);
+	}
+
+	void end(VkGpuQueryImpl query, int stage) {
 		if (query.slot >= 0) {
-			vkCmdWriteTimestamp(stream.cmd(), VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT, handle, query.slot * 2 + 1);
+			vkCmdWriteTimestamp(stream.cmd(), stage, handle, query.slot * 2 + 1);
 			query.target = stream.serial();
 		}
 	}
