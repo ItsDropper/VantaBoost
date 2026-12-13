@@ -1,6 +1,7 @@
 package dev.itsdropper.vantaboost.vulkan;
 
 import net.fabricmc.api.ClientModInitializer;
+import dev.itsdropper.vantaboost.vulkan.mc.VantaBoostSettings;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -10,6 +11,7 @@ public final class VulkanBackendClient implements ClientModInitializer {
 
     @Override
     public void onInitializeClient() {
+        VantaBoostSettings.load();
         try {
             VulkanBackendPreflight.installIntoInstanceFolder();
         } catch (RuntimeException error) {
