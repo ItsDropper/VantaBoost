@@ -215,14 +215,14 @@ final class VkMeshPipeline implements AutoCloseable {
 		String members = block.group(1);
 		String instance = block.group(2);
 		StringBuilder declaration = new StringBuilder("layout(buffer_reference, std140, buffer_reference_align = 16) readonly buffer ChunkDataRef {")
-				.append(members).append("};\\n");
+				.append(members).append("};\n");
 		StringBuilder macros = new StringBuilder();
 		Pattern memberPattern = Pattern.compile("\\b(?:float|int|uint|bool|vec[234]|ivec[234]|uvec[234]|mat[234])\\s+(\\w+)\\s*;");
 		java.util.regex.Matcher member = memberPattern.matcher(members);
 		while (member.find()) {
 			String name = member.group(1);
 			if (instance == null || instance.isBlank()) {
-				macros.append("#define ").append(name).append(" chunkData.").append(name).append("\\n");
+				macros.append("#define ").append(name).append(" chunkData.").append(name).append("\n");
 			} else {
 				source = source.replaceAll("\\b" + Pattern.quote(instance) + "\\s*\\.\\s*" + Pattern.quote(name) + "\\b",
 						"chunkData." + name);
