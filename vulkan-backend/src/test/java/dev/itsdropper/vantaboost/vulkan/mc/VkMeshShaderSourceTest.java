@@ -34,6 +34,8 @@ class VkMeshShaderSourceTest {
         assertTrue(task.contains("binding = 7, std430) readonly buffer RegionData"));
         assertTrue(task.contains("binding = 8, std430) readonly buffer RegionBatchData"));
         assertTrue(task.contains("regionBatchCommands[firstCommand.regionIndex]"));
+        assertTrue(task.contains("binding = 8, std430) readonly buffer RegionBatchData"));
+        assertTrue(task.contains("regionBatchCommands[firstCommand.regionIndex]"));
         assertTrue(task.contains("veloRegionVisible"));
         assertTrue(task.contains("regionUpper = vec3(firstRegion.regionX + 130.0, firstRegion.regionY + 66.0, firstRegion.regionZ + 130.0)"));
         assertTrue(task.contains("batchRegion.regionIndex == veloRegionIndex"));
