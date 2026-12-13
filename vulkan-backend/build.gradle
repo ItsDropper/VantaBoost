@@ -27,6 +27,9 @@ loom {
 sourceSets.client.java.exclude("dev/itsdropper/vantaboost/vulkan/integration/**")
 
 dependencies {
+    testImplementation "org.junit.jupiter:junit-jupiter:5.12.2"
+    testRuntimeOnly "org.junit.platform:junit-platform-launcher:1.12.2"
+
     minecraft "com.mojang:minecraft:1.21.11"
     mappings "net.fabricmc:yarn:1.21.11+build.6:v2"
     modImplementation "net.fabricmc:fabric-loader:0.18.1"
@@ -67,4 +70,9 @@ configurations {
 }
 artifacts {
     vulkanRemappedElements(tasks.named("remapJar"))
+}
+
+
+tasks.withType(Test).configureEach {
+    useJUnitPlatform()
 }
