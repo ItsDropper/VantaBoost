@@ -3,47 +3,31 @@ package dev.itsdropper.vantaboost.vulkan.mc;
 import java.util.ArrayDeque;
 import java.util.IdentityHashMap;
 import java.util.Map;
+import java.util.function.IntConsumer;
 
 /**
- * Persistent identity and residency metadata for Sodium terrain regions.
+ * Stable identities for resident Sodium terrain regions.
  *
- * Sodium exposes a region tessellation and its current multi-draw batch at submission time. It does not expose
- * permanent per-section geometry handles here, so entries deliberately describe region batches rather than
- * pretending that a region is one independently addressable chunk section.
- *
- * The stable IDs and dirty generation are the input contract for the GPU visibility/dispatch stages.
+ * GPU records are immutable while a submission may reference them. Replaced and removed IDs are
+ * returned to the free list only after SodiumTerrain retires the last referencing submission.
  */
 final class TerrainRegionRegistry {
     static final class Entry {
         final int id;
-        float x, y, z;
-        int drawCount;
-        long vertexBuffer, vertexOffset, vertexSize, vertexAddress;
-        long indexBuffer, indexOffset, indexSize, indexAddress;
-        long chunkBuffer, chunkOffset, chunkSize, chunkAddress;
-        long generation;
+        final float x, y, z;
+        final long vertexBuffer, vertexOffset, vertexSize, vertexAddress;
+        final long indexBuffer, indexOffset, indexSize, indexAddress;
+        final long chunkBuffer, chunkOffset, chunkSize, chunkAddress;
+        boolean uploaded;
 
-        private Entry(int id) {
+        private Entry(int id, float x, float y, float z,
+                      long vertexBuffer, long vertexOffset, long vertexSize, long vertexAddress,
+                      long indexBuffer, long indexOffset, long indexSize, long indexAddress,
+                      long chunkBuffer, long chunkOffset, long chunkSize, long chunkAddress) {
             this.id = id;
-        }
-
-        boolean update(float x, float y, float z, int drawCount,
-                       long vertexBuffer, long vertexOffset, long vertexSize, long vertexAddress,
-                       long indexBuffer, long indexOffset, long indexSize, long indexAddress,
-                       long chunkBuffer, long chunkOffset, long chunkSize, long chunkAddress) {
-            if (this.x == x && this.y == y && this.z == z && this.drawCount == drawCount
-                    && this.vertexBuffer == vertexBuffer && this.vertexOffset == vertexOffset
-                    && this.vertexSize == vertexSize && this.vertexAddress == vertexAddress
-                    && this.indexBuffer == indexBuffer && this.indexOffset == indexOffset
-                    && this.indexSize == indexSize && this.indexAddress == indexAddress
-                    && this.chunkBuffer == chunkBuffer && this.chunkOffset == chunkOffset
-                    && this.chunkSize == chunkSize && this.chunkAddress == chunkAddress) {
-                return false;
-            }
             this.x = x;
             this.y = y;
             this.z = z;
-            this.drawCount = drawCount;
             this.vertexBuffer = vertexBuffer;
             this.vertexOffset = vertexOffset;
             this.vertexSize = vertexSize;
@@ -56,8 +40,19 @@ final class TerrainRegionRegistry {
             this.chunkOffset = chunkOffset;
             this.chunkSize = chunkSize;
             this.chunkAddress = chunkAddress;
-            generation++;
-            return true;
+        }
+
+        private boolean matches(float x, float y, float z,
+                                long vertexBuffer, long vertexOffset, long vertexSize, long vertexAddress,
+                                long indexBuffer, long indexOffset, long indexSize, long indexAddress,
+                                long chunkBuffer, long chunkOffset, long chunkSize, long chunkAddress) {
+            return this.x == x && this.y == y && this.z == z
+                    && this.vertexBuffer == vertexBuffer && this.vertexOffset == vertexOffset
+                    && this.vertexSize == vertexSize && this.vertexAddress == vertexAddress
+                    && this.indexBuffer == indexBuffer && this.indexOffset == indexOffset
+                    && this.indexSize == indexSize && this.indexAddress == indexAddress
+                    && this.chunkBuffer == chunkBuffer && this.chunkOffset == chunkOffset
+                    && this.chunkSize == chunkSize && this.chunkAddress == chunkAddress;
         }
     }
 
@@ -66,29 +61,41 @@ final class TerrainRegionRegistry {
     private int nextId;
     private long generation;
 
-    Entry upsert(SodiumTessellation key, float x, float y, float z, int drawCount,
+    Entry upsert(SodiumTessellation key, float x, float y, float z,
                  long vertexBuffer, long vertexOffset, long vertexSize, long vertexAddress,
                  long indexBuffer, long indexOffset, long indexSize, long indexAddress,
-                 long chunkBuffer, long chunkOffset, long chunkSize, long chunkAddress) {
-        Entry entry = entries.get(key);
-        if (entry == null) {
-            int id = freeIds.isEmpty() ? nextId++ : freeIds.removeFirst();
-            entry = new Entry(id);
-            entries.put(key, entry);
+                 long chunkBuffer, long chunkOffset, long chunkSize, long chunkAddress,
+                 IntConsumer retireId) {
+        Entry current = entries.get(key);
+        if (current != null && current.matches(x, y, z,
+                vertexBuffer, vertexOffset, vertexSize, vertexAddress,
+                indexBuffer, indexOffset, indexSize, indexAddress,
+                chunkBuffer, chunkOffset, chunkSize, chunkAddress)) {
+            return current;
         }
-        if (entry.update(x, y, z, drawCount, vertexBuffer, vertexOffset, vertexSize, vertexAddress,
-                indexBuffer, indexOffset, indexSize, indexAddress, chunkBuffer, chunkOffset, chunkSize, chunkAddress)) {
-            generation++;
+
+        int id = freeIds.isEmpty() ? nextId++ : freeIds.removeFirst();
+        Entry replacement = new Entry(id, x, y, z,
+                vertexBuffer, vertexOffset, vertexSize, vertexAddress,
+                indexBuffer, indexOffset, indexSize, indexAddress,
+                chunkBuffer, chunkOffset, chunkSize, chunkAddress);
+        entries.put(key, replacement);
+        if (current != null) {
+            retireId.accept(current.id);
         }
-        return entry;
+        generation++;
+        return replacement;
     }
 
-    void remove(SodiumTessellation key) {
+    int remove(SodiumTessellation key) {
         Entry removed = entries.remove(key);
-        if (removed != null) {
-            freeIds.addLast(removed.id);
-            generation++;
-        }
+        if (removed == null) return -1;
+        generation++;
+        return removed.id;
+    }
+
+    void release(int id) {
+        if (id >= 0) freeIds.addLast(id);
     }
 
     void clear() {
