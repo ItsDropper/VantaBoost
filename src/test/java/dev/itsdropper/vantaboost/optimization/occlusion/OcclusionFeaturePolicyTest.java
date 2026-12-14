@@ -7,22 +7,22 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class OcclusionFeaturePolicyTest {
     @Test
-    void experimentalFeatureIsDisabledWithoutExplicitOptIn() {
-        assertFalse(OcclusionFeaturePolicy.isEnabled(false, false));
+    void conservativeFeaturesAreEnabledByDefault() {
+        assertTrue(OcclusionFeaturePolicy.isEnabled(true, false, false));
     }
 
     @Test
-    void explicitOptInEnablesFeature() {
-        assertTrue(OcclusionFeaturePolicy.isEnabled(true, false));
+    void explicitOptInCanEnableAnOtherwiseDisabledFeature() {
+        assertTrue(OcclusionFeaturePolicy.isEnabled(false, true, false));
     }
 
     @Test
-    void explicitDisableOverridesOptIn() {
-        assertFalse(OcclusionFeaturePolicy.isEnabled(true, true));
+    void explicitDisableOverridesDefaultAndOptIn() {
+        assertFalse(OcclusionFeaturePolicy.isEnabled(true, true, true));
     }
 
     @Test
-    void disableWithoutOptInRemainsDisabled() {
-        assertFalse(OcclusionFeaturePolicy.isEnabled(false, true));
+    void explicitlyDisabledFeatureStaysOffWithoutOptIn() {
+        assertFalse(OcclusionFeaturePolicy.isEnabled(false, false, true));
     }
 }
