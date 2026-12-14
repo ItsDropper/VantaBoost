@@ -53,12 +53,15 @@ final class VkStream {
 		long serial;
 	}
 
+	private static final org.slf4j.Logger LOGGER = org.slf4j.LoggerFactory.getLogger("vantaboost-vulkan");
 	final VkCore core;
 	private final long timeline;
 	private final long alignment;
 
 	private long serial = 1; // what the next submission signals
 	private long completed;
+	private long lastSubmittedSerial;
+	private long lastQueueSubmitNanos;
 
 	private Commands current;
 	private final ArrayDeque<Commands> commandsInFlight = new ArrayDeque<>();
@@ -720,7 +723,15 @@ final class VkStream {
 			}
 			info.pNext(values.address());
 			synchronized (core.submitLock) {
-				check(vkQueueSubmit(core.queue, info, 0), "submit");
+				int result = vkQueueSubmit(core.queue, info, 0);
+				if (result == -4) {
+					TerrainDiagnostics.deviceLost("vkQueueSubmit failed; submissionSerial=" + submission.serial()
+							+ ", waitImage=" + submission.waitImage() + ", signalImage=" + submission.signalImage()
+							+ ", completedTimeline=" + completed + ", nextSerial=" + serial);
+				}
+				check(result, "submit");
+				lastSubmittedSerial = submission.serial();
+				lastQueueSubmitNanos = System.nanoTime();
 			}
 		}
 	}
@@ -757,6 +768,17 @@ final class VkStream {
 			int result = vkWaitSemaphores(core.device, info, timeoutNanos < 0 ? -1L : timeoutNanos);
 			if (result == VK_TIMEOUT) {
 				return false;
+			}
+			if (result == -4) {
+				long sinceSubmitMs = lastQueueSubmitNanos == 0 ? -1
+						: (System.nanoTime() - lastQueueSubmitNanos) / 1_000_000;
+				TerrainDiagnostics.deviceLost("vkWaitSemaphores failed; waitTarget=" + target
+						+ ", completedTimeline=" + completed + ", nextSerial=" + serial
+						+ ", lastSubmittedSerial=" + lastSubmittedSerial
+						+ ", msSinceLastSubmit=" + sinceSubmitMs
+						+ ", commandBuffersInFlight=" + commandsInFlight.size()
+						+ ", recordingCommandBuffer=" + (current != null)
+						+ ", rendering=" + rendering + ", transferEpoch=" + transferEpoch + ", commandEpoch=" + epoch);
 			}
 			check(result, "wait");
 		}
