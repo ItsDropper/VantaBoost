@@ -826,3 +826,17 @@ A genuine in-tree Vulkan backend is not a small mixin optimization. It requires 
 - Correctness constraints: Do not hard-depend on Sodium at Fabric metadata level; VantaBoost must remain usable with vanilla OpenGL when Sodium is absent or unsupported. Do not initialize Vulkan or set Vulkan-only LWJGL properties on rejected configurations.
 - Validation plan: Unit-test Iris precedence, absent Sodium, supported stable version, older/newer versions, and prerelease rejection; run Gradle tests and all client mixin smoke tests. Runtime matrix still needs vanilla/no-Sodium, supported Sodium, unsupported Sodium, and Iris + Sodium.
 - Benchmark results: Not applicable; this is startup and renderer compatibility hardening.
+
+### [VB-90-P10] Assign mesh vertex-cache IDs during insertion
+
+- Status: Implemented — shader compilation/CI validation pending; target-GPU benchmark required
+- Target Minecraft version: 1.21.11
+- Subsystem: Vulkan terrain mesh shader vertex reuse
+- Relevant source path: `vulkan-backend/src/client/java/dev/itsdropper/vantaboost/vulkan/mc/VkMeshPipeline.java`
+- Root cause: The workgroup-local vertex cache inserted unique source indices, then performed a separate 512-slot table scan to assign compact output IDs. That scan touched the entire hash table even when a mesh segment contained relatively few unique vertices.
+- Mechanism: The invocation that wins `atomicCompSwap` now assigns the unique output ID immediately with `atomicAdd`, stores the ID beside the key, and writes the unique source vertex. Duplicate invocations only observe the already-inserted key. A workgroup barrier separates insertion/publication from the later lookup pass, so no invocation reads a compact ID before the winning insertion has written it. The separate 512-slot assignment pass and its barrier are removed.
+- Expected effect: Removes one full 512-slot shared-memory scan and one workgroup barrier per mesh segment. The remaining lookup still resolves each index occurrence to its compact output vertex. Actual GPU benefit depends on mesh workload, occupancy, and shared-atomic contention; no FPS gain is claimed before measurement.
+- Correctness constraints: The table remains 512 slots for at most 252 index occurrences; insertion winners must write the compact ID and unique vertex before the publication barrier; duplicate keys must resolve to the same slot; output IDs must remain below 252; triangle order/winding and indexed fallback remain unchanged.
+- Validation plan: Compile task/mesh SPIR-V, run CI client smoke tests and Vulkan synchronization validation, then compare identical dense-terrain and sparse-terrain scenes with the mesh path enabled. Inspect GPU graphics time and p95/p99 frame times with profiling disabled for acceptance. Include repeated-index and low-reuse meshes to detect contention or hashing regressions.
+- Benchmark results: None yet.
+- Rollback condition: Revert if shader compilation/runtime validation fails, duplicate indices map to different output IDs, any vertex/primitive is missing, or repeated target-hardware runs regress GPU time or p95/p99 frame time.
