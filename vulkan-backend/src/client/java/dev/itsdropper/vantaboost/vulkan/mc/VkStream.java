@@ -37,6 +37,7 @@ final class VkStream {
 
 	private static final class Block {
 		VkCore.Buffer buffer;
+		long capacity;
 		long used;
 		long serial;
 	}
@@ -493,10 +494,16 @@ final class VkStream {
 		return gpu.allocate(size);
 	}
 
+	private static boolean canReuseOversized(long capacity, long required, long blockSerial, long completedSerial) {
+		return capacity >= required && blockSerial <= completedSerial;
+	}
+
 	private final class Ring {
 		private final boolean onCard;
 		private Block block;
 		private final ArrayDeque<Block> retired = new ArrayDeque<>();
+		/** Oversized one-shot allocations, kept until their submission completes and pooled for later bursts. */
+		private final ArrayDeque<Block> oversized = new ArrayDeque<>();
 
 		private Ring(boolean onCard) {
 			this.onCard = onCard;
@@ -510,11 +517,27 @@ final class VkStream {
 			statUploadBytes += size;
 			long aligned = (size + alignment - 1) / alignment * alignment;
 			if (aligned > BLOCK_SIZE) {
-				VkCore.Buffer own = buffer(aligned);
-				defer(() -> core.destroy(own));
-				slice.buffer = own.handle();
+				Block own = null;
+				for (var iterator = oversized.iterator(); iterator.hasNext();) {
+					Block candidate = iterator.next();
+					if (canReuseOversized(candidate.capacity, aligned, candidate.serial, completed)) {
+						iterator.remove();
+						own = candidate;
+						break;
+					}
+				}
+				if (own == null) {
+					own = new Block();
+					own.buffer = buffer(aligned);
+					own.capacity = aligned;
+				}
+				own.used = aligned;
+				own.serial = serial;
+				// The upcoming submission owns this block now. It cannot be reused until its timeline value completes.
+				oversized.addLast(own);
+				slice.buffer = own.buffer.handle();
 				slice.offset = 0;
-				slice.address = own.mapped();
+				slice.address = own.buffer.mapped();
 				return slice;
 			}
 			if (block == null || block.used + aligned > BLOCK_SIZE) {
@@ -528,6 +551,7 @@ final class VkStream {
 				} else {
 					next = new Block();
 					next.buffer = buffer(BLOCK_SIZE);
+					next.capacity = BLOCK_SIZE;
 				}
 				next.used = 0;
 				block = next;
@@ -550,6 +574,9 @@ final class VkStream {
 			while (retired.size() > 8 && retired.peekFirst().serial <= completed) {
 				core.destroy(retired.removeFirst().buffer);
 			}
+			while (oversized.size() > 8 && oversized.peekFirst().serial <= completed) {
+				core.destroy(oversized.removeFirst().buffer);
+			}
 		}
 
 		void close() {
@@ -557,6 +584,10 @@ final class VkStream {
 				core.destroy(old.buffer);
 			}
 			retired.clear();
+			for (Block old : oversized) {
+				core.destroy(old.buffer);
+			}
+			oversized.clear();
 			if (block != null) {
 				core.destroy(block.buffer);
 				block = null;
