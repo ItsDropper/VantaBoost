@@ -1,3 +1,4 @@
+import java.nio.ByteBuffer;
 package dev.itsdropper.vantaboost.vulkan.mc;
 
 import java.nio.LongBuffer;
@@ -224,7 +225,7 @@ final class VkHiZ implements AutoCloseable {
 
         imageBarrier(commands, image.handle(), VK_IMAGE_ASPECT_COLOR_BIT, 0, mipCount,
                 VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT, VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT,
-                VK_PIPELINE_STAGE_2_TASK_SHADER_BIT_EXT, VK_ACCESS_2_SHADER_SAMPLED_READ_BIT);
+                VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT, VK_ACCESS_2_SHADER_SAMPLED_READ_BIT);
 
         this.sourceTexture = depth.texture();
         this.projection.set(projection);
