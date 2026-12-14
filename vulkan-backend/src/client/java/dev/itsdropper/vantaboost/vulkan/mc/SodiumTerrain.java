@@ -808,11 +808,32 @@ public final class SodiumTerrain {
 		long profileStart = VkStream.STATS ? System.nanoTime() : 0;
 		try {
 			drawInternal(commandList, tessellation, batch, indexType);
+		} catch (RuntimeException | Error failure) {
+			TerrainDiagnostics.failure(failure);
+			throw failure;
 		} finally {
 			if (profileStart != 0) {
 				device.stream.recordTerrainDraw(System.nanoTime() - profileStart);
 			}
 		}
+	}
+
+	private String meshPathFallbackReason(Terrain terrain, SodiumTessellation tessellation,
+			SodiumCommands.Storage chunkStorage, long vertexAddress, long indexAddress, long chunkAddress,
+			long elementCounts, int count, PackPrograms packOverride, VkGpuTextureView[] extra) {
+		if (shadowPass) return "shadow_pass_uses_pack_path";
+		if (packOverride != null || terrain.drawPack != null || extra != null) return "shader_pack_or_extra_targets";
+		if (!VantaBoostSettings.gpuMeshPath()) return "gpu_mesh_path_disabled";
+		if (!device.core.meshShader) return "mesh_shader_feature_unavailable";
+		if (!device.core.taskShader) return "task_shader_feature_unavailable";
+		if (!device.core.bufferDeviceAddress) return "buffer_device_address_unavailable";
+		if (vertexAddress == 0 || indexAddress == 0 || chunkAddress == 0) return "zero_device_address";
+		if (terrain.vertexStride != 20) return "unsupported_vertex_stride_" + terrain.vertexStride;
+		if (!terrain.projectionSet || !terrain.modelViewSet) return "terrain_matrices_not_ready";
+		if (terrain.meshTaskSource == null || terrain.meshVertexSource == null) return "mesh_shader_source_missing";
+		if (chunkStorage == null || chunkStorage.size <= 0) return "chunk_data_storage_missing";
+		if (!meshBatchWithinMeshDispatchLimits(terrain, elementCounts, count)) return "mesh_dispatch_limit_exceeded";
+		return null;
 	}
 
 	private void drawInternal(SodiumCommands commandList, SodiumTessellation tessellation, MultiDrawBatch batch,
@@ -910,13 +931,9 @@ public final class SodiumTerrain {
 		long elementCounts = batch.pElementCount;
 		long elementPointers = batch.pElementPointer;
 		long baseVertices = batch.pBaseVertex;
-		if (!shadowPass && packOverride == null && terrain.drawPack == null && extra == null
-				&& VantaBoostSettings.gpuMeshPath() && device.core.meshShader && device.core.taskShader
-				&& device.core.bufferDeviceAddress && vertexAddress != 0 && indexAddress != 0 && chunkAddress != 0
-				&& terrain.vertexStride == 20 && terrain.projectionSet && terrain.modelViewSet
-				&& terrain.meshTaskSource != null && terrain.meshVertexSource != null
-				&& chunkStorage != null && chunkStorage.size > 0
-				&& meshBatchWithinMeshDispatchLimits(terrain, elementCounts, count)) {
+		String meshFallbackReason = meshPathFallbackReason(terrain, tessellation, chunkStorage,
+				vertexAddress, indexAddress, chunkAddress, elementCounts, count, packOverride, extra);
+		if (meshFallbackReason == null) {
 			TerrainRegionRegistry.Entry region = regions.upsert(tessellation,
 					MemoryUtil.memGetFloat(terrain.push), MemoryUtil.memGetFloat(terrain.push + 4),
 					MemoryUtil.memGetFloat(terrain.push + 8),
@@ -924,8 +941,13 @@ public final class SodiumTerrain {
 					indices, indexOffset, indexStorage.size, indexAddress,
 					chunkBuffer, chunkOffset, chunkSize, chunkAddress,
 					this::retireRegion);
-			if (ensureRegionTable(region) && count <= VkMeshPipeline.MAX_DRAWS_PER_REGION
-					&& terrain.data.capacity() <= device.maxUniformRange) {
+			if (!ensureRegionTable(region)) {
+				meshFallbackReason = "region_table_capacity_exceeded";
+			} else if (count > VkMeshPipeline.MAX_DRAWS_PER_REGION) {
+				meshFallbackReason = "draws_per_region_limit_exceeded";
+			} else if (terrain.data.capacity() > device.maxUniformRange) {
+				meshFallbackReason = "terrain_uniform_range_exceeded";
+			} else {
 				int drawSlot = persistentDrawSlot(region, count, elementCounts, elementPointers, baseVertices, shift);
 				int currentTime = MemoryUtil.memGetInt(terrain.push + 12);
 				int colorFormat = color.texture().image.format();
@@ -939,8 +961,9 @@ public final class SodiumTerrain {
 						terrain.meshDepthFormat = depthFormat;
 					} catch (RuntimeException e) {
 						terrain.meshFailed = true;
+						meshFallbackReason = "mesh_pipeline_creation_failed";
 						org.slf4j.LoggerFactory.getLogger("vantaboost-vulkan")
-								.warn("GPU-driven terrain unavailable for this pass; using indexed fallback: {}", e.toString());
+								.warn("GPU-driven terrain pipeline creation failed; using indexed fallback", e);
 					}
 				}
 				if (terrain.meshPipeline != null && (terrain.meshColorFormat != colorFormat || terrain.meshDepthFormat != depthFormat)) {
@@ -954,11 +977,16 @@ public final class SodiumTerrain {
 								globalsBuffer, globalsOffset, terrain.data.capacity(),
 								terrain.blocks, terrain.light, drawSlot, region.id, currentTime,
 								terrain.projectionMatrix, terrain.modelViewMatrix, color, depth, count);
+						TerrainDiagnostics.record("gpu_mesh", "mesh_path_active", count);
 						return;
 					}
+					meshFallbackReason = "persistent_draw_slot_unavailable";
+				} else if (meshFallbackReason == null) {
+					meshFallbackReason = terrain.meshFailed ? "mesh_pipeline_failed_cached" : "mesh_pipeline_unavailable";
 				}
 			}
 		}
+		TerrainDiagnostics.record("indexed", meshFallbackReason == null ? "indexed_path_selected" : meshFallbackReason, count);
 		// The mesh path above does not need the conventional graphics descriptors or vertex/index bindings.
 		if (pipeline != boundPipeline) {
 			vkCmdBindPipeline(commands, VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline);
