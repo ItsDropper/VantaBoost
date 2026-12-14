@@ -21,15 +21,9 @@ public final class VantaBoostSettings {
 
     /** Called once during the backend's normal client initialization, not from the API descriptor factory. */
     public static void load() {
-        Properties properties = new Properties();
-        if (Files.isRegularFile(FILE)) {
-            try (InputStream input = Files.newInputStream(FILE)) {
-                properties.load(input);
-                gpuMeshPath = Boolean.parseBoolean(properties.getProperty("gpuMeshPath", "true"));
-            } catch (IOException error) {
-                LoggerFactory.getLogger("vantaboost-vulkan").warn("Could not load VantaBoost settings", error);
-            }
-        }
+        // Temporary diagnostic override: persisted false values must not silently disable
+        // the mesh renderer while its terrain visibility regression is being isolated.
+        setGpuMeshPath(true);
     }
 
     public static boolean gpuMeshPath() {
