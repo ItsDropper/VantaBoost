@@ -63,6 +63,14 @@ class VkMeshShaderSourceTest {
     }
 
     @Test
+    void hizCaptureSkipsSmallTerrainSets() {
+        assertTrue(!VkHiZ.shouldCapture(0));
+        assertTrue(!VkHiZ.shouldCapture(VkHiZ.MIN_REGIONS_FOR_CAPTURE - 1));
+        assertTrue(VkHiZ.shouldCapture(VkHiZ.MIN_REGIONS_FOR_CAPTURE));
+        assertTrue(VkHiZ.shouldCapture(VkHiZ.MIN_REGIONS_FOR_CAPTURE + 1));
+    }
+
+    @Test
     void hizMipChainCoversOddEdgesAndHasExpectedLevelCount() {
         assertEquals(11, VkHiZ.mipCountFor(1920, 1080));
         assertEquals(1, VkHiZ.mipCountFor(1, 1));
