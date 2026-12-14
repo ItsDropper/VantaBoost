@@ -33,11 +33,11 @@ import static org.lwjgl.vulkan.VK13.*;
  */
 final class VkMeshPipeline implements AutoCloseable {
 
-	static final int PUSH_BYTES = 104;
+	static final int PUSH_BYTES = 100;
 	static final int TASK_GROUP_SIZE = 32;
 	static final int DRAW_RECORD_BYTES = 12;
 	static final int REGION_RECORD_BYTES = 40;
-	static final int REGION_GROUP_RECORD_BYTES = 8;
+	static final int REGION_GROUP_RECORD_BYTES = 12;
 	static final int MAX_DRAWS_PER_REGION = 256;
 
 	static int taskGroupCount(int drawCount) {
@@ -78,7 +78,7 @@ final class VkMeshPipeline implements AutoCloseable {
 				float regionZ;
 				uint reserved;
 			};
-			struct RegionGroupCommand { uint regionIndex; uint firstDrawAndCount; };
+			struct RegionGroupCommand { uint regionIndex; uint firstDrawAndCount; int currentTime; };
 			layout(set = 0, binding = 6, std430) readonly buffer DrawData { DrawCommand drawCommands[]; };
 			layout(set = 0, binding = 7, std430) readonly buffer RegionData { RegionCommand regionCommands[]; };
 			layout(set = 0, binding = 8, std430) readonly buffer RegionGroupData { RegionGroupCommand regionGroups[]; };
@@ -86,7 +86,7 @@ final class VkMeshPipeline implements AutoCloseable {
 			layout(set = 0, binding = 10) uniform sampler2D veloHiZTexture;
 			layout(buffer_reference, std430, buffer_reference_align = 4) readonly buffer VertexData { uint vertexWords[]; };
 			layout(buffer_reference, std430, buffer_reference_align = 4) readonly buffer IndexData { uint indexWords[]; };
-			layout(push_constant) uniform VeloPush { vec4 cullPlanes[6]; int currentTime; uint taskGroupBase; } veloPush;
+			layout(push_constant) uniform VeloPush { vec4 cullPlanes[6]; uint taskGroupBase; } veloPush;
 			struct VeloTaskPayload {
 				uint drawIndices[32];
 				uint meshGroupOffsets[33];
@@ -159,7 +159,7 @@ final class VkMeshPipeline implements AutoCloseable {
 					veloRegionIndex = group.regionIndex;
 					veloFirstDraw = group.firstDrawAndCount & ~31u;
 					veloDrawCount = (group.firstDrawAndCount & 31u) + 1u;
-					veloCurrentTime = veloPush.currentTime;
+					veloCurrentTime = group.currentTime;
 					// Fail open during mesh-terrain visibility isolation. Incorrect frustum
 					// rejection here can discard every task group before mesh work is emitted.
 					bool regionVisible = true;
@@ -209,7 +209,7 @@ final class VkMeshPipeline implements AutoCloseable {
 		if (chunk == null) return null;
 		String meshBlock = block.replace(
 				"layout(push_constant) uniform VeloPush { vec3 u_RegionOffset; int u_CurrentTime; };",
-				"layout(push_constant) uniform VeloPush { vec4 cullPlanes[6]; int currentTime; } veloPush;");
+				"layout(push_constant) uniform VeloPush { vec4 cullPlanes[6]; uint taskGroupBase; } veloPush;");
 		String source = declare(chunk.source(), meshBlock)
 				.replaceFirst("(?m)^#version[^\\r\\n]*\\R?", "")
 				.replace("in uvec2 a_Position;", "uvec2 a_Position;")
@@ -535,7 +535,7 @@ final class VkMeshPipeline implements AutoCloseable {
 			long regionBuffer, long regionOffset, long regionRange,
 			long regionGroupBuffer, long regionGroupOffset, long regionGroupRange,
 			long hizBuffer, long hizOffset, long hizRange, long hizView, long hizSampler,
-			Matrix4fc projection, Matrix4fc modelView, int currentTime, int taskGroupCount) {
+			Matrix4fc projection, Matrix4fc modelView, int taskGroupCount) {
 		try (MemoryStack stack = stackPush()) {
 			VkDescriptorBufferInfo.Buffer globals = VkDescriptorBufferInfo.calloc(1, stack);
 			globals.get(0).buffer(globalsBuffer).offset(globalsOffset).range(globalsRange);
@@ -576,12 +576,11 @@ final class VkMeshPipeline implements AutoCloseable {
 			plane(push, 3, clip.m03() - clip.m01(), clip.m13() - clip.m11(), clip.m23() - clip.m21(), clip.m33() - clip.m31());
 			plane(push, 4, clip.m02(), clip.m12(), clip.m22(), clip.m32());
 			plane(push, 5, clip.m03() - clip.m02(), clip.m13() - clip.m12(), clip.m23() - clip.m22(), clip.m33() - clip.m32());
-			push.putInt(96, currentTime);
 			vkCmdBindPipeline(commands, VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline);
 			int dispatchLimit = core.maxTaskWorkGroupDispatch;
 			for (int firstGroup = 0; firstGroup < taskGroupCount; ) {
 				int dispatchCount = Math.min(dispatchLimit, taskGroupCount - firstGroup);
-				push.putInt(100, firstGroup);
+				push.putInt(96, firstGroup);
 				vkCmdPushConstants(commands, layout, VK_SHADER_STAGE_TASK_BIT_EXT | VK_SHADER_STAGE_MESH_BIT_EXT, 0, push);
 				vkCmdDrawMeshTasksEXT(commands, dispatchCount, 1, 1);
 				firstGroup += dispatchCount;
