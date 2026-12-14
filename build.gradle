@@ -173,16 +173,23 @@ tasks.matching { it.name == "runClient" }.configureEach {
         useXvfb.set(true)
         jvmArgs "-Dvantaboost.ciSmoke=true", "-Dvantaboost.enableEntityOcclusion=true", "-Dvantaboost.enableBlockEntityOcclusion=true", "-Dvantaboost.profileParticleExtraction=true"
     }
+    if (providers.gradleProperty("vantaboostCiSmokeDefault").isPresent()) {
+        useXvfb.set(true)
+        jvmArgs "-Dvantaboost.ciSmoke=true"
+    }
     if (providers.gradleProperty("vantaboostCiSmokeEntityOnly").isPresent()) {
         useXvfb.set(true)
-        jvmArgs "-Dvantaboost.ciSmoke=true", "-Dvantaboost.enableEntityOcclusion=true"
+        jvmArgs "-Dvantaboost.ciSmoke=true", "-Dvantaboost.enableEntityOcclusion=true",
+                "-Dvantaboost.disableBlockEntityOcclusion=true"
     }
     if (providers.gradleProperty("vantaboostCiSmokeBlockOnly").isPresent()) {
         useXvfb.set(true)
-        jvmArgs "-Dvantaboost.ciSmoke=true", "-Dvantaboost.enableBlockEntityOcclusion=true"
+        jvmArgs "-Dvantaboost.ciSmoke=true", "-Dvantaboost.disableEntityOcclusion=true",
+                "-Dvantaboost.enableBlockEntityOcclusion=true"
     }
     if (providers.gradleProperty("vantaboostCiSmokeDisabled").isPresent()) {
         useXvfb.set(true)
-        jvmArgs "-Dvantaboost.ciSmoke=true"
+        jvmArgs "-Dvantaboost.ciSmoke=true", "-Dvantaboost.disableEntityOcclusion=true",
+                "-Dvantaboost.disableBlockEntityOcclusion=true"
     }
 }
