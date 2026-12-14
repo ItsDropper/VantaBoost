@@ -160,20 +160,15 @@ final class VkMeshPipeline implements AutoCloseable {
 					veloFirstDraw = group.firstDrawAndCount & ~31u;
 					veloDrawCount = (group.firstDrawAndCount & 31u) + 1u;
 					veloCurrentTime = veloPush.currentTime;
-					RegionCommand firstRegion = regionCommands[veloRegionIndex];
-					vec3 regionLower = vec3(firstRegion.regionX, firstRegion.regionY, firstRegion.regionZ) - vec3(2.0);
-					vec3 regionUpper = vec3(firstRegion.regionX + 130.0, firstRegion.regionY + 66.0, firstRegion.regionZ + 130.0);
-                    // Fail open during mesh-terrain visibility isolation. Incorrect frustum
-                    // rejection here can discard every task group before mesh work is emitted.
-                    bool regionVisible = true;
+					// Fail open during mesh-terrain visibility isolation. Incorrect frustum
+					// rejection here can discard every task group before mesh work is emitted.
+					bool regionVisible = true;
 					veloRegionVisible = regionVisible ? 1u : 0u;
 				}
 				barrier();
 
 				uint drawIndex = veloFirstDraw + lane;
 				bool visible = veloRegionVisible != 0u && lane < veloDrawCount;
-				vec3 sectionLower = vec3(0.0);
-				vec3 sectionUpper = vec3(0.0);
 				DrawCommand command;
 				RegionCommand region;
 				if (visible) {
@@ -181,17 +176,7 @@ final class VkMeshPipeline implements AutoCloseable {
 					region = regionCommands[veloRegionIndex];
 					visible = command.indexCount >= 3u && region.vertexAddress != 0ul && region.indexAddress != 0ul;
 				}
-				if (visible) {
-					VertexData vertices = VertexData(region.vertexAddress);
-					IndexData indices = IndexData(region.indexAddress);
-					uint firstVertex = uint(int(indices.indexWords[command.firstIndex]) + command.vertexOffset);
-					uint sectionData = vertices.vertexWords[firstVertex * 5u + 4u];
-					uint section = (sectionData >> 24u) & 255u;
-					uvec3 relativeSection = (uvec3(section) >> uvec3(5u, 0u, 2u)) & uvec3(7u, 3u, 7u);
-					sectionLower = vec3(region.regionX, region.regionY, region.regionZ) + vec3(relativeSection) * 16.0 - vec3(2.0);
-					sectionUpper = sectionLower + vec3(20.0);
-                    // Section culling is temporarily bypassed for the same visibility test.
-				}
+				// Section culling is temporarily bypassed for the same visibility test.
 				// Hi-Z rejection is bypassed during visibility isolation.
 
 				if (visible) {
