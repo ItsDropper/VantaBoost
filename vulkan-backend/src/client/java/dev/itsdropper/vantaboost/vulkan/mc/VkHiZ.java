@@ -71,6 +71,8 @@ final class VkHiZ implements AutoCloseable {
     private long[] mipViews = new long[0];
     private int width;
     private int height;
+    private int imageWidth;
+    private int imageHeight;
     private int mipCount;
 
     private final Matrix4f projection = new Matrix4f();
@@ -213,8 +215,8 @@ final class VkHiZ implements AutoCloseable {
                         .descriptorCount(1).pImageInfo(destination);
                 vkCmdPushDescriptorSetKHR(commands, VK_PIPELINE_BIND_POINT_COMPUTE, pipelineLayout, 0, writes);
             }
-            int mipWidth = Math.max(1, sourceWidth >> mip);
-            int mipHeight = Math.max(1, sourceHeight >> mip);
+            int mipWidth = Math.max(1, imageWidth >> mip);
+            int mipHeight = Math.max(1, imageHeight >> mip);
             vkCmdDispatch(commands, (mipWidth + 7) / 8, (mipHeight + 7) / 8, 1);
 
             if (mip + 1 < mipCount) {
@@ -242,8 +244,10 @@ final class VkHiZ implements AutoCloseable {
         VkCore.Image oldImage = image;
         long oldFullView = fullView;
         long[] oldMipViews = mipViews;
-        image = core.createImage(requestedWidth, requestedHeight, FORMAT, IMAGE_USAGE,
-                mipCountFor(requestedWidth, requestedHeight), 1, false);
+        imageWidth = Math.max(1, requestedWidth >> 1);
+        imageHeight = Math.max(1, requestedHeight >> 1);
+        image = core.createImage(imageWidth, imageHeight, FORMAT, IMAGE_USAGE,
+                mipCountFor(imageWidth, imageHeight), 1, false);
         width = requestedWidth;
         height = requestedHeight;
         mipCount = image.mipLevels();
