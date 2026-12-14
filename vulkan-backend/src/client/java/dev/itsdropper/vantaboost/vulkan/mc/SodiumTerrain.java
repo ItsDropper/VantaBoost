@@ -1,6 +1,7 @@
 package dev.itsdropper.vantaboost.vulkan.mc;
 
 import java.nio.ByteBuffer;
+import java.nio.ByteOrder;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -343,6 +344,8 @@ public final class SodiumTerrain {
 	private int pendingDrawRecords;
 	private int pendingTaskGroupCount;
 	private int pendingCurrentTime;
+	private boolean pendingHizEnabled;
+	private boolean hizCapturePending;
 	private final long descriptors = MemoryUtil.nmemCalloc(16, VkPipelines.DESCRIPTOR_STRIDE);
 
 	SodiumTerrain(VkGpuDevice device) {
@@ -355,12 +358,26 @@ public final class SodiumTerrain {
 		long profileStart = VkStream.STATS ? System.nanoTime() : 0;
 		VkStream.Slice regionAggregate = device.stream.allocateForGpu(pendingRegionBytes);
 		MemoryUtil.memCopy(pendingRegionStagingAddress, regionAggregate.address, pendingRegionBytes);
+		VkHiZ hiz = pendingHizEnabled ? device.hiz() : null;
+		VkStream.Slice hizParams = device.stream.allocateForGpu(80);
+		try (MemoryStack stack = stackPush()) {
+			ByteBuffer params = stack.calloc(80).order(ByteOrder.nativeOrder());
+			new Matrix4f(pendingProjection).mul(pendingModelView).get(0, params);
+			params.putFloat(64, pendingColor.getWidth(0));
+			params.putFloat(68, pendingColor.getHeight(0));
+			params.putInt(72, hiz == null ? 0 : hiz.mipCount());
+			params.putInt(76, hiz == null ? 0 : 1);
+			MemoryUtil.memCopy(MemoryUtil.memAddress(params), hizParams.address, 80);
+		}
 		pendingPipeline.draw(pendingCommands,
 				pendingGlobalsBuffer, pendingGlobalsOffset, pendingGlobalsRange,
 				pendingBlocks, pendingLight,
 				drawTable.handle(), 0, drawTableBytes,
 				regionTable.handle(), 0, regionTableBytes,
 				regionAggregate.buffer, regionAggregate.offset, pendingRegionBytes,
+				hizParams.buffer, hizParams.offset, 80,
+				hiz == null ? pendingLight.view().sampled : hiz.view(),
+				hiz == null ? pendingLight.sampler().handle : hiz.sampler(),
 				pendingProjection, pendingModelView, pendingCurrentTime, pendingTaskGroupCount);
 		device.stream.statDraws -= pendingEntries - 1;
 		device.stream.recordMeshBatch(pendingEntries, pendingDrawRecords, pendingTaskGroupCount);
@@ -368,6 +385,7 @@ public final class SodiumTerrain {
 		pendingDrawRecords = 0;
 		pendingRegionBytes = 0;
 		pendingTaskGroupCount = 0;
+		pendingHizEnabled = false;
 		pendingCommands = null;
 		pendingPipeline = null;
 		pendingBlocks = pendingLight = null;
@@ -511,7 +529,14 @@ public final class SodiumTerrain {
 			VkGpuTextureView color, VkGpuTextureView depth, int count) {
 		long maxStorage = device.core.limits.maxStorageBufferRange() & 0xFFFFFFFFL;
 		int taskGroups = VkMeshPipeline.taskGroupCount(count);
+		long currentRegionGeneration = regions.generation();
+		boolean useHiz = device.isHiZValid(depth, projection, modelView, currentRegionGeneration);
+		if (pendingEntries != 0 && pendingHizEnabled && !useHiz) {
+			flushMeshBatch();
+		}
+		if (!useHiz) device.invalidateHiZ();
 		boolean compatible = pendingEntries != 0
+				&& pendingHizEnabled == useHiz
 				&& pendingCommands == commands && pendingPipeline == pipeline
 				&& pendingGlobalsBuffer == globalsBuffer && pendingGlobalsOffset == globalsOffset
 				&& pendingGlobalsRange == globalsRange && pendingBlocks == blocks && pendingLight == light
@@ -531,6 +556,7 @@ public final class SodiumTerrain {
 			pendingProjection.set(projection);
 			pendingModelView.set(modelView);
 			pendingCurrentTime = currentTime;
+			pendingHizEnabled = useHiz;
 			pendingColor = color;
 			pendingDepth = depth;
 		}
@@ -563,6 +589,29 @@ public final class SodiumTerrain {
 	/** The program for a terrain pass; it becomes the one the next draws use. */
 	public GlProgram<ChunkShaderInterface> program(TerrainRenderPass pass, ChunkVertexType vertexType) {
 		flushMeshBatch();
+		if (shadowPass || override != null) {
+			hizCapturePending = false;
+			device.invalidateHiZ();
+		} else {
+			if ((active == null || active.terrainPass != null && active.terrainPass.isTranslucent()) && !pass.isTranslucent()) {
+				hizCapturePending = true;
+				device.invalidateHiZ();
+			}
+			if (hizCapturePending && active != null && active.terrainPass != null && !active.terrainPass.isTranslucent()) {
+				var state = active.terrainPass.getPipeline();
+				int compare = VkFormats.compare(state.getDepthTestFunction());
+				if (active.drawPack == null && active.depth != null && active.projectionSet && active.modelViewSet
+						&& state.isWriteDepth()
+						&& (compare == VK_COMPARE_OP_LESS || compare == VK_COMPARE_OP_LESS_OR_EQUAL)) {
+						device.captureHiZ(active.depth, active.projectionMatrix, active.modelViewMatrix, regions.generation());
+				}
+				hizCapturePending = false;
+			}
+			if (pass.isTranslucent()) {
+				hizCapturePending = false;
+				device.invalidateHiZ();
+			}
+		}
 		Program program = programs.get(pass);
 		if (program == null) {
 			program = new Program(compile(pass, vertexType));
@@ -986,6 +1035,7 @@ public final class SodiumTerrain {
 	/** Forgets compiled programs (shader reload). The GPU must be idle. */
 	void clear() {
 		flushMeshBatch();
+		device.invalidateHiZ();
 		programs.values().forEach(program -> program.terrain.destroy());
 		programs.clear();
 		active = null;
