@@ -58,6 +58,39 @@ class VkMeshShaderSourceTest {
     }
 
     @Test
+    @Test
+    void sodiumFragmentShaderIsNormalizedForVulkanSpirv() {
+        String fragment = """
+                #version 150
+                in vec4 v_Color;
+                in vec2 v_TexCoord;
+                in vec2 v_FragDistance;
+                in float fadeFactor;
+                flat in uint v_Material;
+                uniform sampler2D u_BlockTex;
+                out vec4 fragColor;
+                void main() {
+                    fragColor = texture(u_BlockTex, v_TexCoord) * v_Color;
+                }
+                """;
+        String normalized = VkMeshPipeline.fragmentShaderSource(fragment,
+                "layout(std140) uniform VeloTerrain { vec4 fogColor; };");
+        assertTrue(normalized.startsWith("#version 460\n"));
+        assertEquals(1, normalized.split("#version", -1).length - 1);
+        assertTrue(normalized.contains("layout(location = 0) in vec4 v_Color;"));
+        assertTrue(normalized.contains("layout(location = 4) flat in uint v_Material;"));
+        assertTrue(normalized.contains("layout(location = 0) out vec4 fragColor;"));
+        assertTrue(normalized.contains("layout(set = 0, binding = 2) uniform sampler2D u_BlockTex;"));
+        try (ShaderCompiler compiler = new ShaderCompiler()) {
+            ByteBuffer code = compiler.compile(normalized, false, "vantaboost-sodium-fragment");
+            try {
+                assertTrue(code.remaining() > 0, "normalized Sodium fragment shader should produce SPIR-V");
+            } finally {
+                MemoryUtil.memFree(code);
+            }
+        }
+    }
+
     void arenaAllocationsReuseSufficientCapacityButNotRingBackedOrUndersizedStorage() {
         assertTrue(VkBufferArena.canReuseAllocation(4096, 2048, false));
         assertTrue(!VkBufferArena.canReuseAllocation(1024, 2048, false));
