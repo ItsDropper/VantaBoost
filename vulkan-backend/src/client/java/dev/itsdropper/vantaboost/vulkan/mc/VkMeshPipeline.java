@@ -103,6 +103,17 @@ final class VkMeshPipeline implements AutoCloseable {
 			shared uint veloFirstDraw;
 			shared uint veloDrawCount;
 			shared int veloCurrentTime;
+			bool regionInsideFrustum(vec3 lower, vec3 upper) {
+				for (int planeIndex = 0; planeIndex < 6; planeIndex++) {
+					vec4 plane = veloPush.cullPlanes[planeIndex];
+					vec3 positiveVertex = vec3(
+							plane.x >= 0.0 ? upper.x : lower.x,
+							plane.y >= 0.0 ? upper.y : lower.y,
+							plane.z >= 0.0 ? upper.z : lower.z);
+					if (dot(plane.xyz, positiveVertex) + plane.w < 0.0) return false;
+				}
+				return true;
+			}
 			bool hizOccluded(vec3 lower, vec3 upper) {
 				if (veloHiZ.enabled == 0u || veloHiZ.mipCount == 0u) return false;
 				// Project the AABB as a center plus a conservative clip-space radius.
@@ -161,9 +172,16 @@ final class VkMeshPipeline implements AutoCloseable {
 					veloFirstDraw = group.firstDrawAndCount & ~31u;
 					veloDrawCount = (group.firstDrawAndCount & 31u) + 1u;
 					veloCurrentTime = group.currentTime;
-					// Fail open during mesh-terrain visibility isolation. Incorrect frustum
-					// rejection here can discard every task group before mesh work is emitted.
-					bool regionVisible = true;
+					// Sodium's region is 8x4x8 sections: 128x64x128 blocks.
+					// regionX/Y/Z are the region origin relative to the integer camera
+					// position, matching the offset added by Sodium's terrain vertex shader.
+					// Inflate by half a block so boundary geometry cannot be clipped.
+					vec3 regionLower = vec3(group.regionIndex); // overwritten from the region record below
+					RegionCommand region = regionCommands[veloRegionIndex];
+					regionLower = vec3(region.regionX, region.regionY, region.regionZ) - vec3(0.5);
+					vec3 regionUpper = regionLower + vec3(129.0, 65.0, 129.0);
+					bool regionVisible = regionInsideFrustum(regionLower, regionUpper);
+					if (regionVisible && hizOccluded(regionLower, regionUpper)) regionVisible = false;
 					veloRegionVisible = regionVisible ? 1u : 0u;
 				}
 				barrier();
