@@ -419,20 +419,41 @@ final class VkMeshPipeline implements AutoCloseable {
 		return new ChunkReference(blockPattern.matcher(source).replaceFirst(""), declaration.toString(), macros.toString());
 	}
 	static String fragmentShaderSource(String fragmentSource, String block) {
-		// Sodium sources are desktop-GLSL. Strip all inherited version directives,
-		// including those retained from imported snippets, then use Vulkan GLSL 460.
-		String source = java.util.regex.Pattern.compile("(?m)^[ \\t]*#version[^\\r\\n]*(?:\\r?\\n|$)")
+		// Sodium sources are desktop-GLSL. Strip every inherited version directive,
+		// including directives retained from imported snippets, then use Vulkan GLSL 460.
+		String source = Pattern.compile("(?m)^[ \\t]*#version[^\\r\\n]*(?:\\r?\\n|$)")
 				.matcher(declare(fragmentSource, block)).replaceAll("");
-		StringBuilder out = new StringBuilder("#version 460\\n#define sampler velo_sampler\\n").append(source);
-		java.util.Map<String, Integer> locations = java.util.Map.of(
+		source = "#version 460\n#define sampler velo_sampler\n" + source;
+
+		// Vulkan SPIR-V requires explicit locations on every user interface variable.
+		// Assign Sodium's stable varyings by name and number fragment outputs by declaration order.
+		java.util.Map<String, Integer> knownInputs = java.util.Map.of(
 				"v_Color", 0, "v_TexCoord", 1, "v_FragDistance", 2, "fadeFactor", 3, "v_Material", 4);
-		java.util.regex.Pattern input = java.util.regex.Pattern.compile(
-				"(?m)^([ \\t]*)((?:(?:flat|smooth|noperspective|centroid)\\s+)*)in\\s+(vec4|vec2|float|uint)\\s+(v_Color|v_TexCoord|v_FragDistance|fadeFactor|v_Material)\\s*;");
-		java.util.regex.Matcher matcher = input.matcher(out);
+		java.util.Map<String, Integer> outputs = new java.util.LinkedHashMap<>();
+		Pattern declarations = Pattern.compile(
+				"(?m)^([ \\t]*)(?:layout[ \\t]*\\(([^)]*)\\)[ \\t]*)?((?:(?:flat|smooth|noperspective|centroid|sample)\\s+)*)"
+						+ "(in|out)\\s+(\\w+)\\s+(\\w+)\\s*;");
+		java.util.regex.Matcher matcher = declarations.matcher(source);
 		StringBuffer located = new StringBuffer();
+		int nextInput = knownInputs.size();
 		while (matcher.find()) {
-			String replacement = matcher.group(1) + "layout(location = " + locations.get(matcher.group(4)) + ") "
-					+ matcher.group(2) + "in " + matcher.group(3) + " " + matcher.group(4) + ";";
+			String layout = matcher.group(2);
+			String direction = matcher.group(4);
+			String type = matcher.group(5);
+			String name = matcher.group(6);
+			if (layout != null && Pattern.compile("\\blocation\\s*=").matcher(layout).find()) {
+				continue;
+			}
+			int location;
+			if (direction.equals("in")) {
+				location = knownInputs.containsKey(name) ? knownInputs.get(name) : nextInput++;
+			} else {
+				location = outputs.computeIfAbsent(name, ignored -> outputs.size());
+			}
+			String locationLayout = layout == null ? "layout(location = " + location + ") "
+					: "layout(" + layout + ", location = " + location + ") ";
+			String replacement = matcher.group(1) + locationLayout + matcher.group(3)
+					+ direction + " " + type + " " + name + ";";
 			matcher.appendReplacement(located, java.util.regex.Matcher.quoteReplacement(replacement));
 		}
 		matcher.appendTail(located);
