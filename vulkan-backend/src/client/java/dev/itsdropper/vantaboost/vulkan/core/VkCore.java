@@ -100,23 +100,39 @@ public final class VkCore implements AutoCloseable {
 			VkInstanceCreateInfo info = VkInstanceCreateInfo.calloc(stack).sType$Default()
 					.pApplicationInfo(app);
 			String validation = System.getProperty("vantaboost.vulkan.validate", "false");
-			boolean validate = (validation.equals("true") || validation.equals("sync")) && hasLayer(VALIDATION_LAYER);
+			boolean validationRequested = validation.equals("true") || validation.equals("sync");
+			boolean validationLayerAvailable = hasLayer(VALIDATION_LAYER);
+			boolean validate = validationRequested && validationLayerAvailable;
+			boolean syncRequested = validation.equals("sync");
+			boolean syncExtensionAvailable = syncRequested && validate
+					&& hasInstanceExtension(EXTValidationFeatures.VK_EXT_VALIDATION_FEATURES_EXTENSION_NAME, VALIDATION_LAYER);
+			boolean syncValidation = syncRequested && validate && syncExtensionAvailable;
 			if (validate) {
-				PointerBuffer extensions = stack.mallocPointer(glfwExtensions.remaining() + 1);
+				PointerBuffer extensions = stack.mallocPointer(glfwExtensions.remaining() + 1 + (syncValidation ? 1 : 0));
 				for (int i = glfwExtensions.position(); i < glfwExtensions.limit(); i++) {
 					extensions.put(glfwExtensions.get(i));
 				}
-				extensions.put(stack.UTF8(EXTDebugUtils.VK_EXT_DEBUG_UTILS_EXTENSION_NAME)).flip();
+				extensions.put(stack.UTF8(EXTDebugUtils.VK_EXT_DEBUG_UTILS_EXTENSION_NAME));
+				if (syncValidation) {
+					extensions.put(stack.UTF8(EXTValidationFeatures.VK_EXT_VALIDATION_FEATURES_EXTENSION_NAME));
+				}
+				extensions.flip();
 				info.ppEnabledExtensionNames(extensions).ppEnabledLayerNames(stack.pointers(stack.UTF8(VALIDATION_LAYER)));
-				if (validation.equals("sync")) {
-					// also check that every barrier is there (what AMD and Intel cards would break on)
+				if (syncValidation) {
 					info.pNext(VkValidationFeaturesEXT.calloc(stack).sType$Default()
 							.pEnabledValidationFeatures(stack.ints(EXTValidationFeatures.VK_VALIDATION_FEATURE_ENABLE_SYNCHRONIZATION_VALIDATION_EXT))
 							.address());
 				}
-			} else {
+		} else {
 				info.ppEnabledExtensionNames(glfwExtensions);
 			}
+			System.err.println("[VantaBoost Vulkan] validation requested=" + validationRequested
+					+ ", layer available=" + validationLayerAvailable + ", enabled=" + validate
+					+ ", synchronization requested=" + syncRequested
+					+ ", validation-features extension available=" + syncExtensionAvailable
+					+ ", synchronization validation enabled=" + syncValidation
+					+ (validationRequested && !validationLayerAvailable ? " (install VK_LAYER_KHRONOS_validation)" : "")
+					+ (syncRequested && validate && !syncExtensionAvailable ? " (sync validation extension unavailable)" : ""));
 			PointerBuffer p = stack.mallocPointer(1);
 			check(vkCreateInstance(info, null, p), "vkCreateInstance");
 			instance = new VkInstance(p.get(0), info);
@@ -300,6 +316,21 @@ public final class VkCore implements AutoCloseable {
 					if (layer.layerNameString().equals(name)) {
 						return true;
 					}
+				}
+			}
+			return false;
+		}
+	}
+
+
+	private static boolean hasInstanceExtension(String name, String layer) {
+		try (MemoryStack stack = stackPush()) {
+			IntBuffer count = stack.mallocInt(1);
+			vkEnumerateInstanceExtensionProperties(layer, count, null);
+			try (VkExtensionProperties.Buffer extensions = VkExtensionProperties.malloc(count.get(0))) {
+				vkEnumerateInstanceExtensionProperties(layer, count, extensions);
+				for (VkExtensionProperties extension : extensions) {
+					if (extension.extensionNameString().equals(name)) return true;
 				}
 			}
 			return false;
