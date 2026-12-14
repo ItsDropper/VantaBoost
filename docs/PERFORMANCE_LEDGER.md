@@ -740,6 +740,18 @@ A genuine in-tree Vulkan backend is not a small mixin optimization. It requires 
 - Benchmark results: None yet.
 
 
+
+### [VB-90-P5] Terrain cache and dispatch workload counters
+
+- Status: Implemented — CI pending; hardware capture required
+- Subsystems: Terrain CPU submission, persistent draw-table cache, mesh dispatch batching
+- Relevant source paths: `SodiumTerrain.java` and `VkStream.java`
+- Mechanism: The stats-enabled 2,000-frame report now includes submitted terrain regions, section draw records, task groups, and persistent draw-table cache hits versus successful updates. Counts are aggregated without per-frame allocation and are not collected when `vantaboost.vulkan.stats` is disabled.
+- Purpose: Distinguish CPU scanning overhead from actual metadata updates and quantify how much unchanged terrain benefits from persistent records. Task-group counts are CPU-known dispatch input counts; they are not the GPU's post-culling mesh-workgroup count.
+- Expected effect: No direct FPS gain. These counters make persistent metadata and batching measurable and help decide whether the next bottleneck is CPU scanning, GPU culling, or mesh execution.
+- Benchmark plan: Capture the counters alongside existing GPU graphics/compute time, terrain CPU draw/flush time, scratch upload bytes, and presenter wait distributions in identical dense-near and distant-terrain scenes. Compare stats-enabled diagnostic runs separately from stats-disabled acceptance runs.
+- Benchmark results: None yet.
+
 ### [VB-90-P4] Exact compact mesh-workgroup dispatch
 
 - Status: Implemented — Gradle and task/mesh SPIR-V validation pending; target-hardware comparison required
