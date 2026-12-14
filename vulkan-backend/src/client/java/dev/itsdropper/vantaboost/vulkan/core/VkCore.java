@@ -366,14 +366,12 @@ public final class VkCore implements AutoCloseable {
 	/** Why this machine can't run the renderer (no surface needed), or null if some card can. */
 	public static String probe() {
 		// VkInstance's LWJGL 3.3.3 capability discovery allocates all device extension
-		// properties on this thread's MemoryStack. Fail cleanly if another mod initialized
-		// the thread-local stack before VantaBoost could raise its configured capacity.
-		int stackCapacity = MemoryStack.stackGet().getSize();
-		int requiredStackCapacity = 256 * 1024;
-		if (stackCapacity < requiredStackCapacity) {
-			return "LWJGL MemoryStack is only " + (stackCapacity / 1024)
-					+ " KiB; Vulkan probing needs at least " + (requiredStackCapacity / 1024)
-					+ " KiB. It was initialized before VantaBoost could configure it";
+		// properties on this thread's MemoryStack. The default stack may already have been
+		// initialized by another mod before Fabric preLaunch, so replace this thread's
+		// idle LWJGL stack with an explicitly-sized one instead of relying on the property.
+		String stackError = ensureProbeStackCapacity();
+		if (stackError != null) {
+			return stackError;
 		}
 		try (MemoryStack stack = stackPush()) {
 			VkApplicationInfo app = VkApplicationInfo.calloc(stack).sType$Default().apiVersion(VK13.VK_API_VERSION_1_3);
@@ -411,6 +409,46 @@ public final class VkCore implements AutoCloseable {
 			} finally {
 				vkDestroyInstance(probe, null);
 			}
+		}
+	}
+
+	/**
+	 * Ensures LWJGL's current-thread stack can hold NVIDIA's device-extension list.
+	 * MemoryStack exposes create(int), but keeps its managed ThreadLocal private. We
+	 * replace only the current thread's idle value; no global field or other thread is
+	 * modified. This is needed when MemoryStack initialized its 64 KiB default before
+	 * our Fabric preLaunch property was applied.
+	 */
+	private static String ensureProbeStackCapacity() {
+		final int requiredCapacity = 256 * 1024;
+		MemoryStack current = MemoryStack.stackGet();
+		if (current.getSize() >= requiredCapacity) {
+			return null;
+		}
+		if (current.getFrameIndex() != 0) {
+			return "LWJGL MemoryStack is " + (current.getSize() / 1024)
+					+ " KiB and has active frames; refusing to replace an in-use stack";
+		}
+		try {
+			java.lang.reflect.Field tlsField = MemoryStack.class.getDeclaredField("TLS");
+			tlsField.setAccessible(true);
+			Object value = tlsField.get(null);
+			if (!(value instanceof ThreadLocal<?> threadLocal)) {
+				return "LWJGL MemoryStack thread-local is unavailable; cannot enlarge probe stack";
+			}
+			@SuppressWarnings("unchecked")
+			ThreadLocal<MemoryStack> stacks = (ThreadLocal<MemoryStack>) threadLocal;
+			stacks.set(MemoryStack.create(requiredCapacity));
+			int actualCapacity = MemoryStack.stackGet().getSize();
+			if (actualCapacity < requiredCapacity) {
+				return "LWJGL MemoryStack replacement remained " + (actualCapacity / 1024) + " KiB";
+			}
+			System.out.println("[VantaBoost Vulkan] Replaced current-thread LWJGL MemoryStack: "
+					+ (current.getSize() / 1024) + " KiB -> " + (actualCapacity / 1024) + " KiB");
+			return null;
+		} catch (ReflectiveOperationException | RuntimeException exception) {
+			return "could not enlarge LWJGL MemoryStack (" + exception.getClass().getSimpleName()
+					+ ": " + exception.getMessage() + ")";
 		}
 	}
 
