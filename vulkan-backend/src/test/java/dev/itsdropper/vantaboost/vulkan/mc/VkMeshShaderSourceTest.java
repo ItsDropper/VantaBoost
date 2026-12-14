@@ -117,7 +117,6 @@ class VkMeshShaderSourceTest {
                 """;
         String meshSource = VkMeshPipeline.meshShaderSource(vertex, block);
         assertTrue(meshSource.contains("meshGroupOffsets[middle] <= taskIndex"));
-        assertTrue(meshSource.contains("veloSourceVertices[i] = vertexIndex"));
         assertTrue(meshSource.contains("veloOccurrenceMap[i] = slot;"));
         assertTrue(meshSource.contains("veloOccurrenceMap[i] = veloHashValues[veloOccurrenceMap[i]];"));
         assertTrue(!meshSource.contains("veloSourceVertices"));
