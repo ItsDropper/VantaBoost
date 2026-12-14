@@ -1,13 +1,13 @@
 package dev.itsdropper.vantaboost.optimization.occlusion;
 
 /**
- * Shared opt-in/force-disable policy for experimental occlusion features.
+ * Shared default-on/force-disable policy for conservative occlusion features.
  */
 public final class OcclusionFeaturePolicy {
     private OcclusionFeaturePolicy() {
     }
 
-    public static boolean isEnabled(boolean explicitlyEnabled, boolean explicitlyDisabled) {
-        return explicitlyEnabled && !explicitlyDisabled;
+    public static boolean isEnabled(boolean enabledByDefault, boolean explicitlyEnabled, boolean explicitlyDisabled) {
+        return (enabledByDefault || explicitlyEnabled) && !explicitlyDisabled;
     }
 }
