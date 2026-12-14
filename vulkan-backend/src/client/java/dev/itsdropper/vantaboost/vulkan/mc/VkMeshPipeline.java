@@ -159,14 +159,8 @@ final class VkMeshPipeline implements AutoCloseable {
 					RegionCommand firstRegion = regionCommands[veloRegionIndex];
 					vec3 regionLower = vec3(firstRegion.regionX, firstRegion.regionY, firstRegion.regionZ) - vec3(2.0);
 					vec3 regionUpper = vec3(firstRegion.regionX + 130.0, firstRegion.regionY + 66.0, firstRegion.regionZ + 130.0);
-					bool regionVisible = true;
-					for (int i = 0; i < 6; i++) {
-						vec3 positive = mix(regionLower, regionUpper, greaterThanEqual(veloPush.cullPlanes[i].xyz, vec3(0.0)));
-						if (dot(veloPush.cullPlanes[i].xyz, positive) + veloPush.cullPlanes[i].w < 0.0) {
-							regionVisible = false;
-							break;
-						}
-					}
+				// Fail open while validating GPU terrain visibility on real hardware.
+				bool regionVisible = true;
 					veloRegionVisible = regionVisible ? 1u : 0u;
 				}
 				barrier();
@@ -191,15 +185,9 @@ final class VkMeshPipeline implements AutoCloseable {
 					uvec3 relativeSection = (uvec3(section) >> uvec3(5u, 0u, 2u)) & uvec3(7u, 3u, 7u);
 					sectionLower = vec3(region.regionX, region.regionY, region.regionZ) + vec3(relativeSection) * 16.0 - vec3(2.0);
 					sectionUpper = sectionLower + vec3(20.0);
-					for (int i = 0; i < 6; i++) {
-						vec3 positive = mix(sectionLower, sectionUpper, greaterThanEqual(veloPush.cullPlanes[i].xyz, vec3(0.0)));
-						if (dot(veloPush.cullPlanes[i].xyz, positive) + veloPush.cullPlanes[i].w < 0.0) {
-							visible = false;
-							break;
-						}
-					}
+					// Section-frustum culling is disabled until packed section bounds are validated.
 				}
-				if (visible && veloHiZ.enabled != 0u) {
+				if (false && visible && veloHiZ.enabled != 0u) {
 					visible = !hizOccluded(sectionLower, sectionUpper);
 				}
 
