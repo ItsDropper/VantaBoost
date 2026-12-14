@@ -82,7 +82,7 @@ final class VkMeshPipeline implements AutoCloseable {
 			layout(set = 0, binding = 10) uniform sampler2D veloHiZTexture;
 			layout(buffer_reference, std430, buffer_reference_align = 4) readonly buffer VertexData { uint vertexWords[]; };
 			layout(buffer_reference, std430, buffer_reference_align = 4) readonly buffer IndexData { uint indexWords[]; };
-			layout(push_constant) uniform VeloPush { vec4 cullPlanes[6]; int currentTime; } veloPush;
+			layout(push_constant) uniform VeloPush { vec4 cullPlanes[6]; int currentTime; uint taskGroupBase; } veloPush;
 			struct VeloTaskPayload {
 				uint drawIndices[32];
 				uint meshGroupOffsets[33];
