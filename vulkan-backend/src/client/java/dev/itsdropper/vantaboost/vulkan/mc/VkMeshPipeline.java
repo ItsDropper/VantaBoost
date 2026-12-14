@@ -176,9 +176,8 @@ final class VkMeshPipeline implements AutoCloseable {
 					// regionX/Y/Z are the region origin relative to the integer camera
 					// position, matching the offset added by Sodium's terrain vertex shader.
 					// Inflate by half a block so boundary geometry cannot be clipped.
-					vec3 regionLower = vec3(group.regionIndex); // overwritten from the region record below
 					RegionCommand region = regionCommands[veloRegionIndex];
-					regionLower = vec3(region.regionX, region.regionY, region.regionZ) - vec3(0.5);
+					vec3 regionLower = vec3(region.regionX, region.regionY, region.regionZ) - vec3(0.5);
 					vec3 regionUpper = regionLower + vec3(129.0, 65.0, 129.0);
 					bool regionVisible = regionInsideFrustum(regionLower, regionUpper);
 					if (regionVisible && hizOccluded(regionLower, regionUpper)) regionVisible = false;
