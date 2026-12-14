@@ -64,6 +64,8 @@ public final class VkCore implements AutoCloseable {
 	public final boolean meshShader;
 	/** Task shaders are optional; mesh shaders can also be dispatched directly. */
 	public final boolean taskShader;
+	/** Maximum legal one-dimensional task-shader dispatch, queried from VK_EXT_mesh_shader. */
+	public final int maxTaskWorkGroupDispatch;
 	/** Buffer device addresses enable a single GPU draw table to reference resident Sodium allocations. */
 	public final boolean bufferDeviceAddress;
 	public final VkPhysicalDeviceLimits limits;
@@ -192,6 +194,20 @@ public final class VkCore implements AutoCloseable {
 			bufferDeviceAddress = supported12.bufferDeviceAddress();
 			meshShader = meshSupported != null && meshSupported.meshShader();
 			taskShader = meshShader && meshSupported.taskShader();
+			int taskDispatchLimit = 1;
+			if (taskShader) {
+				VkPhysicalDeviceMeshShaderPropertiesEXT meshProperties =
+						VkPhysicalDeviceMeshShaderPropertiesEXT.calloc(stack).sType$Default();
+				VkPhysicalDeviceProperties2 properties2 = VkPhysicalDeviceProperties2.calloc(stack).sType$Default()
+						.pNext(meshProperties.address());
+				vkGetPhysicalDeviceProperties2(physicalDevice, properties2);
+				taskDispatchLimit = Math.min(meshProperties.maxTaskWorkGroupCount(0),
+						meshProperties.maxTaskWorkGroupTotalCount());
+				if (taskDispatchLimit <= 0) {
+					throw new IllegalStateException("Vulkan reported an invalid task-shader dispatch limit");
+				}
+			}
+			maxTaskWorkGroupDispatch = taskDispatchLimit;
 			VkPhysicalDeviceMeshShaderFeaturesEXT meshEnabled = null;
 			if (meshShader) {
 				meshEnabled = VkPhysicalDeviceMeshShaderFeaturesEXT.calloc(stack).sType$Default()
