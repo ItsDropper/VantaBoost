@@ -16,7 +16,7 @@ public final class VantaBoostSettings {
     private static Path file() {
         return FabricLoader.getInstance().getConfigDir().resolve("vantaboost.properties");
     }
-    private static final String GPU_MESH_PATH_PROPERTY = "gpuMeshPathExperimental";
+    private static final String GPU_MESH_PATH_PROPERTY = "gpuMeshPathQuadExpansion";
     // The indexed renderer is the known-good path. Mesh shaders remain an explicit experiment
     // until the prior VK_ERROR_DEVICE_LOST / missing-terrain regression is verified on hardware.
     private static volatile boolean gpuMeshPath = false;
@@ -34,15 +34,10 @@ public final class VantaBoostSettings {
                 LoggerFactory.getLogger("vantaboost-vulkan").warn("Could not load VantaBoost settings", error);
             }
         }
-        // GPU mesh terrain is temporarily hard-disabled: it can submit thousands of task
-        // groups while producing no visible terrain on affected drivers. Keep the indexed
-        // Sodium path active until mesh output has been verified on real hardware.
-        boolean requestedMeshPath = readGpuMeshPath(properties);
-        gpuMeshPath = false;
-        if (requestedMeshPath) {
-            LoggerFactory.getLogger("vantaboost-vulkan").warn(
-                    "GPU mesh terrain is temporarily disabled because its output is not yet verified; using indexed terrain rendering");
-        }
+        // A new opt-in key prevents stale configurations from re-enabling the previous
+        // unverified mesh shader implementation. The quad-expanded path stays opt-in until
+        // its output and performance are verified on real hardware.
+        gpuMeshPath = readGpuMeshPath(properties);
     }
 
     static boolean readGpuMeshPath(Properties properties) {
@@ -57,11 +52,8 @@ public final class VantaBoostSettings {
         // Do not allow UI/config changes to reactivate the currently broken mesh path.
         gpuMeshPath = false;
         Properties properties = new Properties();
-        properties.setProperty(GPU_MESH_PATH_PROPERTY, "false");
-        if (enabled) {
-            LoggerFactory.getLogger("vantaboost-vulkan").warn(
-                    "GPU mesh terrain cannot be enabled in this build; indexed terrain rendering remains active");
-        }
+        gpuMeshPath = enabled;
+        properties.setProperty(GPU_MESH_PATH_PROPERTY, Boolean.toString(enabled));
         Path file = file();
         Path temporary = file.resolveSibling(file.getFileName() + ".tmp");
         try {
