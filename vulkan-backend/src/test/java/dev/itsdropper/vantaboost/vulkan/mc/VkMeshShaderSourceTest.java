@@ -134,6 +134,15 @@ class VkMeshShaderSourceTest {
     }
 
     @Test
+    void meshTaskEmissionCountUsesActualMeshOutputChunkSize() {
+        assertEquals(0L, VkMeshPipeline.meshWorkGroupCount(0));
+        assertEquals(1L, VkMeshPipeline.meshWorkGroupCount(3));
+        assertEquals(1L, VkMeshPipeline.meshWorkGroupCount(252));
+        assertEquals(2L, VkMeshPipeline.meshWorkGroupCount(253));
+        assertEquals(4L, VkMeshPipeline.meshWorkGroupCount(1000));
+    }
+
+    @Test
     void regionDrawsExpandIntoOnlyRequiredTaskGroups() {
         assertEquals(0, VkMeshPipeline.taskGroupCount(0));
         assertEquals(1, VkMeshPipeline.taskGroupCount(1));
