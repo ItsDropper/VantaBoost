@@ -50,6 +50,7 @@ public final class EntityOcclusionCuller {
     private static final double[] PROJECTED_FACE_BOUNDS = new double[4];
     private static final int[] FACE_CELL_RANGE = new int[4];
     private static final boolean ENABLED = OcclusionFeaturePolicy.isEnabled(
+            true,
             Boolean.getBoolean("vantaboost.enableEntityOcclusion"),
             Boolean.getBoolean("vantaboost.disableEntityOcclusion"));
 
