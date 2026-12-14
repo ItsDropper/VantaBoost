@@ -43,6 +43,8 @@ class VkMeshShaderSourceTest {
 		assertTrue(task.contains("(group.firstDrawAndCount & 31u) + 1u"));
 		assertTrue(task.contains("veloCurrentTime = veloPush.currentTime"));
         assertTrue(task.contains("veloPayload.meshGroupOffsets[i] = totalMeshGroups"));
+        assertTrue(task.contains("hizOccluded(sectionLower, sectionUpper)"));
+        assertTrue(task.contains("binding = 10"));
         assertTrue(task.contains("EmitMeshTasksEXT(veloPayload.meshGroupOffsets[veloVisibleCount], 1u, 1u)"));
         assertTrue(!task.contains("veloVisibleCount * veloMaxMeshGroups"));
 
@@ -58,6 +60,16 @@ class VkMeshShaderSourceTest {
         assertTrue(!VkBufferArena.canReuseAllocation(1024, 2048, false));
         assertTrue(!VkBufferArena.canReuseAllocation(4096, 2048, true));
         assertTrue(!VkBufferArena.canReuseAllocation(4096, 0, false));
+    }
+
+    @Test
+    void hizMipChainCoversOddEdgesAndHasExpectedLevelCount() {
+        assertEquals(11, VkHiZ.mipCountFor(1920, 1080));
+        assertEquals(1, VkHiZ.mipCountFor(1, 1));
+        assertEquals(0, VkHiZ.mipCountFor(0, 1080));
+        assertEquals(2, VkHiZ.downsampleEnd(0, 2, 5));
+        assertEquals(5, VkHiZ.downsampleEnd(1, 2, 5));
+        assertEquals(3, VkHiZ.downsampleEnd(1, 2, 3));
     }
 
     @Test
@@ -140,12 +152,15 @@ class VkMeshShaderSourceTest {
         try (ShaderCompiler compiler = new ShaderCompiler()) {
             ByteBuffer task = compiler.compileTask(VkMeshPipeline.taskShaderSource(), "vantaboost-terrain-task");
             ByteBuffer mesh = compiler.compileMesh(meshSource, "vantaboost-terrain-mesh");
+            ByteBuffer hiz = compiler.compileCompute(VkHiZ.computeShaderSource(), "vantaboost-hiz-build");
             try {
                 assertTrue(task.remaining() > 0, "task shader should produce SPIR-V");
                 assertTrue(mesh.remaining() > 0, "mesh shader should produce SPIR-V");
+                assertTrue(hiz.remaining() > 0, "Hi-Z compute shader should produce SPIR-V");
             } finally {
                 MemoryUtil.memFree(task);
                 MemoryUtil.memFree(mesh);
+                MemoryUtil.memFree(hiz);
             }
         }
     }
