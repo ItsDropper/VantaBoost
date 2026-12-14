@@ -14,9 +14,8 @@ import org.slf4j.LoggerFactory;
 /** Runtime switches exposed through Vanta Client and persisted in config/vantaboost.properties. */
 public final class VantaBoostSettings {
     private static final Path FILE = FabricLoader.getInstance().getConfigDir().resolve("vantaboost.properties");
-    // The experimental task/mesh terrain path caused VK_ERROR_DEVICE_LOST on real hardware.
-    // Keep the known-good indexed terrain renderer as the default until mesh output is validated.
-    private static volatile boolean gpuMeshPath = false;
+    // Prefer GPU-driven task/mesh terrain; capability and dispatch-limit checks retain indexed fallback.
+    private static volatile boolean gpuMeshPath = true;
 
     private VantaBoostSettings() {}
 
