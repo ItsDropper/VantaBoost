@@ -511,6 +511,15 @@ public final class SodiumTerrain {
 		return slot;
 	}
 
+	private boolean meshBatchHasQuadAlignedDraws(long elementCounts, long elementPointers, int indexShift, int count) {
+		for (int draw = 0; draw < count; draw++) {
+			long indexCount = MemoryUtil.memGetInt(elementCounts + (long) draw * Integer.BYTES) & 0xFFFFFFFFL;
+			long firstIndex = MemoryUtil.memGetAddress(elementPointers + (long) draw * Long.BYTES) >>> indexShift;
+			if (indexCount != 0 && (indexCount % 6L != 0L || firstIndex % 6L != 0L)) return false;
+		}
+		return true;
+	}
+
 	private boolean meshBatchWithinMeshDispatchLimits(Terrain terrain, long elementCounts, int count) {
 		int limit = device.core.maxMeshWorkGroupDispatch;
 		for (int firstDraw = 0; firstDraw < count; firstDraw += VkMeshPipeline.TASK_GROUP_SIZE) {
@@ -820,7 +829,8 @@ public final class SodiumTerrain {
 
 	private String meshPathFallbackReason(Terrain terrain, SodiumTessellation tessellation,
 			SodiumCommands.Storage chunkStorage, long vertexAddress, long indexAddress, long chunkAddress,
-			long elementCounts, int count, PackPrograms packOverride, VkGpuTextureView[] extra) {
+			long elementCounts, long elementPointers, int indexShift, GlIndexType indexType,
+			int count, PackPrograms packOverride, VkGpuTextureView[] extra) {
 		if (shadowPass) return "shadow_pass_uses_pack_path";
 		if (packOverride != null || terrain.drawPack != null || extra != null) return "shader_pack_or_extra_targets";
 		if (!VantaBoostSettings.gpuMeshPath()) return "gpu_mesh_path_disabled";
@@ -829,6 +839,11 @@ public final class SodiumTerrain {
 		if (!device.core.bufferDeviceAddress) return "buffer_device_address_unavailable";
 		if (vertexAddress == 0 || indexAddress == 0 || chunkAddress == 0) return "zero_device_address";
 		if (terrain.vertexStride != 20) return "unsupported_vertex_stride_" + terrain.vertexStride;
+		// The mesh fetch reads uint32 indices and expands complete Sodium quads.
+		if (indexType.getStride() != Integer.BYTES) return "mesh_index_type_unsupported";
+		if (!meshBatchHasQuadAlignedDraws(elementCounts, elementPointers, indexShift, count)) {
+			return "mesh_index_data_not_quad_aligned";
+		}
 		if (!terrain.projectionSet || !terrain.modelViewSet) return "terrain_matrices_not_ready";
 		if (terrain.meshTaskSource == null || terrain.meshVertexSource == null) return "mesh_shader_source_missing";
 		if (chunkStorage == null || chunkStorage.size <= 0) return "chunk_data_storage_missing";
@@ -932,7 +947,8 @@ public final class SodiumTerrain {
 		long elementPointers = batch.pElementPointer;
 		long baseVertices = batch.pBaseVertex;
 		String meshFallbackReason = meshPathFallbackReason(terrain, tessellation, chunkStorage,
-				vertexAddress, indexAddress, chunkAddress, elementCounts, count, packOverride, extra);
+				vertexAddress, indexAddress, chunkAddress, elementCounts, elementPointers, shift, indexType,
+				count, packOverride, extra);
 		if (meshFallbackReason == null) {
 			TerrainRegionRegistry.Entry region = regions.upsert(tessellation,
 					MemoryUtil.memGetFloat(terrain.push), MemoryUtil.memGetFloat(terrain.push + 4),
