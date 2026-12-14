@@ -854,3 +854,18 @@ A genuine in-tree Vulkan backend is not a small mixin optimization. It requires 
 - Validation plan: Compile task and mesh SPIR-V, run Gradle tests and client mixin smoke tests, then run Vulkan validation on dense and sparse terrain. Confirm task dispatch counts and draw ranges match the previous 16-byte ABI.
 - Benchmark results: None yet.
 - Rollback condition: Revert if shader compilation/runtime validation fails, task groups address different draw ranges, animated terrain time changes, or repeated target-hardware runs regress GPU time or p95/p99 frame time.
+
+
+### [VB-90-P12] Resolve mesh vertex occurrences through saved hash slots
+
+- Status: Implemented — CI validation pending; target-GPU benchmark required
+- Target Minecraft version: 1.21.11
+- Subsystem: Vulkan terrain mesh shader vertex reuse
+- Relevant source path: `vulkan-backend/src/client/java/dev/itsdropper/vantaboost/vulkan/mc/VkMeshPipeline.java`
+- Root cause: After inserting each source vertex index into the workgroup-local open-addressed hash table, every index occurrence performed a second hash-and-probe loop to rediscover the slot containing that vertex. This repeated the hash calculation and potentially several shared-memory probes for every index.
+- Mechanism: The insertion pass now stores the resolved hash-table slot in the per-occurrence map for both insertion winners and duplicate keys. After the workgroup barrier publishes each winner's compact output ID, a second pass resolves each occurrence with one direct shared-memory lookup: `veloHashValues[veloOccurrenceMap[i]]`. The temporary source-vertex array and second hash/probe loop are removed.
+- Expected effect: Preserves the first insertion probe but removes the second probe sequence for every index occurrence. The lookup pass becomes constant-time shared-memory access. Benefit depends on mesh segment size, duplicate-index distribution, shared-memory contention, and compiler scheduling; no FPS gain is claimed.
+- Correctness constraints: Every occurrence must store the exact slot that contains its key; duplicate occurrences must converge on the winner's slot; the publication barrier must precede reading `veloHashValues`; the mapping barrier must precede primitive-index emission; output IDs and triangle winding remain unchanged.
+- Validation plan: Compile generated mesh/task SPIR-V, run Gradle tests and client mixin smoke tests, then compare GPU terrain time and p95/p99 frame times on identical repeated-index and low-reuse terrain scenes. Inspect rendered output and Vulkan validation messages.
+- Benchmark results: None yet.
+- Rollback condition: Revert if shader compilation/runtime validation fails, any occurrence maps to a different output vertex, rendered geometry differs, or repeated target-hardware runs regress GPU time or p95/p99 frame time.
