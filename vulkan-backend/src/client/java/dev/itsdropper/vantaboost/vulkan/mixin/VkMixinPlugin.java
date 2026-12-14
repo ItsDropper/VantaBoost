@@ -26,10 +26,18 @@ public final class VkMixinPlugin implements IMixinConfigPlugin {
     private boolean enabled;
 
     @Override public void onLoad(String mixinPackage) {
-        boolean irisLoaded = FabricLoader.getInstance().isModLoaded("iris");
-        enabled = VulkanCompatibility.isBackendAllowed(irisLoaded);
-        if (!enabled) {
+        FabricLoader loader = FabricLoader.getInstance();
+        boolean irisLoaded = loader.isModLoaded("iris");
+        String sodiumVersion = loader.getModContainer("sodium")
+                .map(container -> container.getMetadata().getVersion().getFriendlyString())
+                .orElse(null);
+        enabled = VulkanCompatibility.isBackendAllowed(irisLoaded, sodiumVersion);
+        if (irisLoaded) {
             LOGGER.info("Iris detected: keeping Minecraft on OpenGL so Iris shader packs remain available; Vulkan backend redirects are disabled.");
+        } else if (sodiumVersion == null) {
+            LOGGER.info("Sodium is not installed: Vulkan terrain integration is unavailable. Keeping Minecraft on OpenGL.");
+        } else if (!VulkanCompatibility.isSupportedSodiumVersion(sodiumVersion)) {
+            LOGGER.warn("Unsupported Sodium version {} (VantaBoost Vulkan currently supports mc1.21.11-0.8.12 only). Keeping Minecraft on OpenGL.", sodiumVersion);
         }
         if (enabled && System.getProperty("org.lwjgl.system.stackSize") == null) {
             System.setProperty("org.lwjgl.system.stackSize", "512");
