@@ -27,7 +27,7 @@ class VkMeshShaderSourceTest {
     void compactDrawAbiUsesSeparateRegionRecords() {
         assertEquals(12, VkMeshPipeline.DRAW_RECORD_BYTES);
         assertEquals(40, VkMeshPipeline.REGION_RECORD_BYTES);
-        assertEquals(16, VkMeshPipeline.REGION_GROUP_RECORD_BYTES);
+        assertEquals(8, VkMeshPipeline.REGION_GROUP_RECORD_BYTES);
         assertEquals(256, VkMeshPipeline.MAX_DRAWS_PER_REGION);
 
         String task = VkMeshPipeline.taskShaderSource();
@@ -39,6 +39,9 @@ class VkMeshShaderSourceTest {
         assertTrue(task.contains("veloRegionVisible"));
         assertTrue(task.contains("regionUpper = vec3(firstRegion.regionX + 130.0, firstRegion.regionY + 66.0, firstRegion.regionZ + 130.0)"));
         assertTrue(task.contains("lane < veloDrawCount"));
+		assertTrue(task.contains("group.firstDrawAndCount & ~31u"));
+		assertTrue(task.contains("(group.firstDrawAndCount & 31u) + 1u"));
+		assertTrue(task.contains("veloCurrentTime = veloPush.currentTime"));
         assertTrue(task.contains("veloPayload.meshGroupOffsets[i] = totalMeshGroups"));
         assertTrue(task.contains("EmitMeshTasksEXT(veloPayload.meshGroupOffsets[veloVisibleCount], 1u, 1u)"));
         assertTrue(!task.contains("veloVisibleCount * veloMaxMeshGroups"));
