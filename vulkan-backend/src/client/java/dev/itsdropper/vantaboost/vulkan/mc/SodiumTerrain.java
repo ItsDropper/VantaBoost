@@ -1,6 +1,7 @@
 package dev.itsdropper.vantaboost.vulkan.mc;
 
 import java.nio.ByteBuffer;
+import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.IdentityHashMap;
@@ -327,19 +328,18 @@ public final class SodiumTerrain {
 	private final Matrix4f pendingProjection = new Matrix4f();
 	private final Matrix4f pendingModelView = new Matrix4f();
 	private VkGpuTextureView pendingColor, pendingDepth;
-	private long pendingStagingAddress;
-	private long pendingStagingCapacity;
 	private long pendingRegionStagingAddress;
 	private long pendingRegionStagingCapacity;
 	private long pendingRegionBytes;
 	private VkCore.Buffer regionTable;
 	private int regionTableCapacity;
 	private long regionTableBytes;
-	private long drawScratchAddress;
-	private long drawScratchCapacity;
+	private VkCore.Buffer drawTable;
+	private int drawTableCapacity;
+	private long drawTableBytes;
+	private int nextDrawSlot;
+	private final ArrayDeque<Integer> freeDrawSlots = new ArrayDeque<>();
 	private int pendingEntries;
-	private long pendingMeshBytes;
-	private int pendingMeshCount;
 	private int pendingTaskGroupCount;
 	private final long descriptors = MemoryUtil.nmemCalloc(16, VkPipelines.DESCRIPTOR_STRIDE);
 
@@ -351,33 +351,25 @@ public final class SodiumTerrain {
 	public void flushMeshBatch() {
 		if (pendingEntries == 0) return;
 		long profileStart = VkStream.STATS ? System.nanoTime() : 0;
-		VkStream.Slice aggregate = device.stream.allocateForGpu(pendingMeshBytes);
-		MemoryUtil.memCopy(pendingStagingAddress, aggregate.address, pendingMeshBytes);
-		long drawBuffer = aggregate.buffer;
-		long drawOffset = aggregate.offset;
 		VkStream.Slice regionAggregate = device.stream.allocateForGpu(pendingRegionBytes);
 		MemoryUtil.memCopy(pendingRegionStagingAddress, regionAggregate.address, pendingRegionBytes);
 		pendingPipeline.draw(pendingCommands,
 				pendingGlobalsBuffer, pendingGlobalsOffset, pendingGlobalsRange,
 				pendingBlocks, pendingLight,
-				drawBuffer, drawOffset, pendingMeshBytes,
+				drawTable.handle(), 0, drawTableBytes,
 				regionTable.handle(), 0, regionTableBytes,
 				regionAggregate.buffer, regionAggregate.offset, pendingRegionBytes,
 				pendingProjection, pendingModelView, pendingTaskGroupCount);
 		device.stream.statDraws -= pendingEntries - 1;
 		pendingEntries = 0;
-		pendingMeshBytes = 0;
 		pendingRegionBytes = 0;
-		pendingMeshCount = 0;
 		pendingTaskGroupCount = 0;
 		pendingCommands = null;
 		pendingPipeline = null;
 		pendingBlocks = pendingLight = null;
 		pendingColor = pendingDepth = null;
 		boundPipeline = 0;
-		if (profileStart != 0) {
-			device.stream.recordMeshFlush(System.nanoTime() - profileStart);
-		}
+		if (profileStart != 0) device.stream.recordMeshFlush(System.nanoTime() - profileStart);
 	}
 
 	private boolean ensureRegionTable(TerrainRegionRegistry.Entry entry) {
@@ -422,6 +414,74 @@ public final class SodiumTerrain {
 		return true;
 	}
 
+	private boolean ensureDrawTableCapacity(int slotsRequired) {
+		long maxStorage = device.core.limits.maxStorageBufferRange() & 0xFFFFFFFFL;
+		long slotBytes = (long) VkMeshPipeline.MAX_DRAWS_PER_REGION * VkMeshPipeline.DRAW_RECORD_BYTES;
+		long maxSlots = maxStorage / slotBytes;
+		if (slotsRequired > maxSlots) return false;
+		if (slotsRequired <= drawTableCapacity) return true;
+		int capacity = Math.max(64, drawTableCapacity);
+		while (capacity < slotsRequired && (long) capacity * 2 <= maxSlots) capacity <<= 1;
+		if (capacity < slotsRequired) capacity = slotsRequired;
+		long bytes = (long) capacity * slotBytes;
+		VkCore.Buffer replacement = device.core.createBuffer(bytes, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, true);
+		if (replacement.mapped() == 0) {
+			device.core.destroy(replacement);
+			throw new IllegalStateException("VantaBoost persistent terrain draw table is not host mapped");
+		}
+		VkCore.Buffer previous = drawTable;
+		if (previous != null) MemoryUtil.memCopy(previous.mapped(), replacement.mapped(), drawTableBytes);
+		drawTable = replacement;
+		drawTableCapacity = capacity;
+		drawTableBytes = bytes;
+		if (previous != null) device.stream.defer(() -> device.core.destroy(previous));
+		return true;
+	}
+
+	private int persistentDrawSlot(TerrainRegionRegistry.Entry entry, int count,
+			long elementCounts, long elementPointers, long baseVertices, int indexShift) {
+		if (count <= 0 || count > VkMeshPipeline.MAX_DRAWS_PER_REGION) return -1;
+		long oldAddress = entry.drawSlot < 0 || drawTable == null ? 0
+				: drawTable.mapped() + (long) entry.drawSlot * VkMeshPipeline.MAX_DRAWS_PER_REGION * VkMeshPipeline.DRAW_RECORD_BYTES;
+		boolean unchanged = oldAddress != 0 && entry.drawCount == count;
+		if (unchanged) {
+			long at = oldAddress;
+			for (int i = 0; i < count; i++, at += VkMeshPipeline.DRAW_RECORD_BYTES) {
+				if (MemoryUtil.memGetInt(at) != MemoryUtil.memGetInt(elementCounts + (long) i * 4)
+						|| MemoryUtil.memGetInt(at + 4) != (int) (MemoryUtil.memGetAddress(elementPointers + (long) i * 8) >>> indexShift)
+						|| MemoryUtil.memGetInt(at + 8) != MemoryUtil.memGetInt(baseVertices + (long) i * 4)) {
+					unchanged = false;
+					break;
+				}
+			}
+		}
+		if (unchanged) return entry.drawSlot;
+
+		int slot = freeDrawSlots.isEmpty() ? nextDrawSlot : freeDrawSlots.peekFirst();
+		if (!ensureDrawTableCapacity(slot + 1)) return -1;
+		if (freeDrawSlots.isEmpty()) nextDrawSlot++;
+		else freeDrawSlots.removeFirst();
+		long at = drawTable.mapped() + (long) slot * VkMeshPipeline.MAX_DRAWS_PER_REGION * VkMeshPipeline.DRAW_RECORD_BYTES;
+		for (int i = 0; i < count; i++, at += VkMeshPipeline.DRAW_RECORD_BYTES) {
+			MemoryUtil.memPutInt(at, MemoryUtil.memGetInt(elementCounts + (long) i * 4));
+			MemoryUtil.memPutInt(at + 4, (int) (MemoryUtil.memGetAddress(elementPointers + (long) i * 8) >>> indexShift));
+			MemoryUtil.memPutInt(at + 8, MemoryUtil.memGetInt(baseVertices + (long) i * 4));
+		}
+		int previousSlot = entry.drawSlot;
+		entry.drawSlot = slot;
+		entry.drawCount = count;
+		if (previousSlot >= 0) device.stream.defer(() -> freeDrawSlots.addLast(previousSlot));
+		return slot;
+	}
+
+	private void retireRegion(TerrainRegionRegistry.Entry entry) {
+		int drawSlot = entry.drawSlot;
+		device.stream.defer(() -> {
+			regions.release(entry.id);
+			if (drawSlot >= 0) freeDrawSlots.addLast(drawSlot);
+		});
+	}
+
 	private void flushMeshBatchUnlessTarget(VkGpuTextureView color, VkGpuTextureView depth) {
 		if (pendingEntries != 0 && (pendingColor != color || pendingDepth != depth)) flushMeshBatch();
 	}
@@ -429,19 +489,18 @@ public final class SodiumTerrain {
 	private void queueMeshDraw(VkCommandBuffer commands, VkMeshPipeline pipeline,
 			long globalsBuffer, long globalsOffset, long globalsRange,
 			VkRenderPassImpl.Texture blocks, VkRenderPassImpl.Texture light,
-			long sourceAddress, long bytes, int regionId, int currentTime, Matrix4fc projection, Matrix4fc modelView,
+			int drawSlot, int regionId, int currentTime, Matrix4fc projection, Matrix4fc modelView,
 			VkGpuTextureView color, VkGpuTextureView depth, int count) {
 		long maxStorage = device.core.limits.maxStorageBufferRange() & 0xFFFFFFFFL;
+		int taskGroups = VkMeshPipeline.taskGroupCount(count);
 		boolean compatible = pendingEntries != 0
 				&& pendingCommands == commands && pendingPipeline == pipeline
 				&& pendingGlobalsBuffer == globalsBuffer && pendingGlobalsOffset == globalsOffset
 				&& pendingGlobalsRange == globalsRange && pendingBlocks == blocks && pendingLight == light
 				&& pendingColor == color && pendingDepth == depth
 				&& pendingProjection.equals(projection) && pendingModelView.equals(modelView)
-				&& pendingMeshBytes + bytes <= maxStorage
-				&& pendingRegionBytes + (long) VkMeshPipeline.taskGroupCount(count) * VkMeshPipeline.REGION_GROUP_RECORD_BYTES <= maxStorage;
+				&& pendingRegionBytes + (long) taskGroups * VkMeshPipeline.REGION_GROUP_RECORD_BYTES <= maxStorage;
 		if (pendingEntries != 0 && !compatible) flushMeshBatch();
-
 		if (pendingEntries == 0) {
 			pendingCommands = commands;
 			pendingPipeline = pipeline;
@@ -455,23 +514,12 @@ public final class SodiumTerrain {
 			pendingColor = color;
 			pendingDepth = depth;
 		}
-		int taskGroups = VkMeshPipeline.taskGroupCount(count);
-		long required = pendingMeshBytes + bytes;
-		if (required > pendingStagingCapacity) {
-			long capacity = Math.max(required, Math.max(4096, pendingStagingCapacity << 1));
-			long resized = pendingStagingAddress == 0
-					? MemoryUtil.nmemAlloc(capacity)
-				: MemoryUtil.nmemRealloc(pendingStagingAddress, capacity);
-			if (resized == 0) throw new OutOfMemoryError("VantaBoost terrain batch staging allocation failed");
-			pendingStagingAddress = resized;
-			pendingStagingCapacity = capacity;
-		}
 		long requiredRegions = pendingRegionBytes + (long) taskGroups * VkMeshPipeline.REGION_GROUP_RECORD_BYTES;
 		if (requiredRegions > pendingRegionStagingCapacity) {
 			long capacity = Math.max(requiredRegions, Math.max(4096, pendingRegionStagingCapacity << 1));
 			long resized = pendingRegionStagingAddress == 0
 					? MemoryUtil.nmemAlloc(capacity)
-				: MemoryUtil.nmemRealloc(pendingRegionStagingAddress, capacity);
+					: MemoryUtil.nmemRealloc(pendingRegionStagingAddress, capacity);
 			if (resized == 0) throw new OutOfMemoryError("VantaBoost region batch staging allocation failed");
 			pendingRegionStagingAddress = resized;
 			pendingRegionStagingCapacity = capacity;
@@ -480,14 +528,11 @@ public final class SodiumTerrain {
 			long at = pendingRegionStagingAddress + pendingRegionBytes + (long) i * VkMeshPipeline.REGION_GROUP_RECORD_BYTES;
 			MemoryUtil.memPutInt(at, regionId);
 			MemoryUtil.memPutInt(at + 4, currentTime);
-			MemoryUtil.memPutInt(at + 8, pendingMeshCount + i * VkMeshPipeline.TASK_GROUP_SIZE);
+			MemoryUtil.memPutInt(at + 8, drawSlot * VkMeshPipeline.MAX_DRAWS_PER_REGION + i * VkMeshPipeline.TASK_GROUP_SIZE);
 			MemoryUtil.memPutInt(at + 12, Math.min(VkMeshPipeline.TASK_GROUP_SIZE, count - i * VkMeshPipeline.TASK_GROUP_SIZE));
 		}
-		MemoryUtil.memCopy(sourceAddress, pendingStagingAddress + pendingMeshBytes, bytes);
 		pendingEntries++;
-		pendingMeshBytes = required;
 		pendingRegionBytes = requiredRegions;
-		pendingMeshCount += count;
 		pendingTaskGroupCount += taskGroups;
 	}
 
@@ -772,27 +817,11 @@ public final class SodiumTerrain {
 					vertices, vertexOffset, vertexStorage.size, vertexAddress,
 					indices, indexOffset, indexStorage.size, indexAddress,
 					chunkBuffer, chunkOffset, chunkSize, chunkAddress,
-					id -> stream.defer(() -> regions.release(id)));
-			long drawRange = (long) count * VkMeshPipeline.DRAW_RECORD_BYTES;
-			long maxStorage = device.core.limits.maxStorageBufferRange() & 0xFFFFFFFFL;
-			if (ensureRegionTable(region) && drawRange <= maxStorage && terrain.data.capacity() <= device.maxUniformRange) {
-				if (drawRange > drawScratchCapacity) {
-					long capacity = Math.max(drawRange, Math.max(4096, drawScratchCapacity << 1));
-					long resized = drawScratchAddress == 0
-							? MemoryUtil.nmemAlloc(capacity)
-							: MemoryUtil.nmemRealloc(drawScratchAddress, capacity);
-					if (resized == 0) throw new OutOfMemoryError("VantaBoost terrain draw staging allocation failed");
-					drawScratchAddress = resized;
-					drawScratchCapacity = capacity;
-				}
-				long record = drawScratchAddress;
+					this::retireRegion);
+			if (ensureRegionTable(region) && count <= VkMeshPipeline.MAX_DRAWS_PER_REGION
+					&& terrain.data.capacity() <= device.maxUniformRange) {
+				int drawSlot = persistentDrawSlot(region, count, elementCounts, elementPointers, baseVertices, shift);
 				int currentTime = MemoryUtil.memGetInt(terrain.push + 12);
-				for (int i = 0; i < count; i++) {
-					MemoryUtil.memPutInt(record, MemoryUtil.memGetInt(elementCounts + (long) i * 4));
-					MemoryUtil.memPutInt(record + 4, (int) (MemoryUtil.memGetAddress(elementPointers + (long) i * 8) >>> shift));
-					MemoryUtil.memPutInt(record + 8, MemoryUtil.memGetInt(baseVertices + (long) i * 4));
-					record += VkMeshPipeline.DRAW_RECORD_BYTES;
-				}
 				int colorFormat = color.texture().image.format();
 				int depthFormat = depth == null ? 0 : depth.texture().image.format();
 				if (terrain.meshPipeline == null && !terrain.meshFailed) {
@@ -814,11 +843,13 @@ public final class SodiumTerrain {
 					terrain.meshFailed = false;
 				}
 				if (terrain.meshPipeline != null) {
-					queueMeshDraw(commands, terrain.meshPipeline,
-							globalsBuffer, globalsOffset, terrain.data.capacity(),
-							terrain.blocks, terrain.light, drawScratchAddress, drawRange, region.id, currentTime,
-							terrain.projectionMatrix, terrain.modelViewMatrix, color, depth, count);
-					return;
+					if (drawSlot >= 0) {
+						queueMeshDraw(commands, terrain.meshPipeline,
+								globalsBuffer, globalsOffset, terrain.data.capacity(),
+								terrain.blocks, terrain.light, drawSlot, region.id, currentTime,
+								terrain.projectionMatrix, terrain.modelViewMatrix, color, depth, count);
+						return;
+					}
 				}
 			}
 		}
@@ -938,8 +969,8 @@ public final class SodiumTerrain {
 	}
 
 	void removeRegion(SodiumTessellation tessellation) {
-		int id = regions.remove(tessellation);
-		if (id >= 0) device.stream.defer(() -> regions.release(id));
+		TerrainRegionRegistry.Entry removed = regions.remove(tessellation);
+		if (removed != null) retireRegion(removed);
 	}
 
 	int residentRegionCount() {
@@ -957,13 +988,17 @@ public final class SodiumTerrain {
 			device.core.destroy(regionTable);
 			regionTable = null;
 		}
-		regionTableCapacity = 0;
-		regionTableBytes = 0;
-		if (pendingStagingAddress != 0) MemoryUtil.nmemFree(pendingStagingAddress);
+		if (drawTable != null) {
+			device.core.destroy(drawTable);
+			drawTable = null;
+		}
+		regionTableCapacity = drawTableCapacity = 0;
+		regionTableBytes = drawTableBytes = 0;
 		if (pendingRegionStagingAddress != 0) MemoryUtil.nmemFree(pendingRegionStagingAddress);
-		if (drawScratchAddress != 0) MemoryUtil.nmemFree(drawScratchAddress);
-		pendingStagingAddress = pendingRegionStagingAddress = drawScratchAddress = 0;
-		pendingStagingCapacity = pendingRegionStagingCapacity = drawScratchCapacity = 0;
+		pendingRegionStagingAddress = 0;
+		pendingRegionStagingCapacity = 0;
+		nextDrawSlot = 0;
+		freeDrawSlots.clear();
 		MemoryUtil.nmemFree(descriptors);
 	}
 }
