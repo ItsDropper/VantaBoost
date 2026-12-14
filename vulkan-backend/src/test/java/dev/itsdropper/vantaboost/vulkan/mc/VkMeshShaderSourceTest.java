@@ -53,6 +53,14 @@ class VkMeshShaderSourceTest {
     }
 
     @Test
+    void arenaAllocationsReuseSufficientCapacityButNotRingBackedOrUndersizedStorage() {
+        assertTrue(VkBufferArena.canReuseAllocation(4096, 2048, false));
+        assertTrue(!VkBufferArena.canReuseAllocation(1024, 2048, false));
+        assertTrue(!VkBufferArena.canReuseAllocation(4096, 2048, true));
+        assertTrue(!VkBufferArena.canReuseAllocation(4096, 0, false));
+    }
+
+    @Test
     void oversizedUploadBlocksAreReusedOnlyAfterCompletionAndWhenLargeEnough() {
         assertTrue(VkStream.canReuseOversized(8L << 20, 6L << 20, 4, 4));
         assertTrue(!VkStream.canReuseOversized(8L << 20, 6L << 20, 5, 4));
