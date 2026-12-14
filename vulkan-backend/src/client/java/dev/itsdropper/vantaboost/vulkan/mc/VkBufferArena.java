@@ -94,6 +94,10 @@ final class VkBufferArena implements AutoCloseable {
         this.usage = usage | (core.bufferDeviceAddress ? VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT : 0);
     }
 
+    static boolean canReuseAllocation(long capacity, long requested, boolean ringBacked) {
+        return !ringBacked && capacity >= requested && requested > 0;
+    }
+
     Allocation allocate(long requested) {
         if (closed) throw new IllegalStateException("Buffer arena is closed");
         if (requested <= 0) throw new IllegalArgumentException("Allocation size must be positive");
