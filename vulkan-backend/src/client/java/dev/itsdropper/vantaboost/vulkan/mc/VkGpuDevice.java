@@ -21,6 +21,7 @@ import net.minecraft.client.gl.GpuSampler;
 import net.minecraft.client.gl.ShaderSourceGetter;
 import dev.itsdropper.vantaboost.vulkan.VkBoot;
 import dev.itsdropper.vantaboost.vulkan.core.VkCore;
+import org.joml.Matrix4fc;
 import org.lwjgl.glfw.GLFW;
 import org.lwjgl.system.MemoryStack;
 import org.lwjgl.system.MemoryUtil;
