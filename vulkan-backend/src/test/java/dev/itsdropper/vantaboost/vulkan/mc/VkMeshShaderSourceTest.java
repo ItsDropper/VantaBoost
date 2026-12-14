@@ -54,8 +54,10 @@ class VkMeshShaderSourceTest {
         assertTrue(task.contains("regionGroups[gl_WorkGroupID.x + veloPush.taskGroupBase]"));
         assertTrue(task.contains("veloPayload.regionIndex = veloRegionIndex"));
         assertTrue(task.contains("veloRegionVisible"));
-        assertTrue(task.contains("bool regionVisible = true"));
-        assertTrue(task.contains("Section culling is temporarily bypassed"));
+        assertTrue(task.contains("regionInsideFrustum(regionLower, regionUpper)"));
+        assertTrue(task.contains("vec3(129.0, 65.0, 129.0)"));
+        assertTrue(task.contains("hizOccluded(regionLower, regionUpper)"));
+        assertTrue(!task.contains("bool regionVisible = true"));
         assertTrue(!task.contains("if (visible && veloHiZ.enabled != 0u)"));
         assertTrue(task.contains("lane < veloDrawCount"));
 		assertTrue(task.contains("group.firstDrawAndCount & ~31u"));
