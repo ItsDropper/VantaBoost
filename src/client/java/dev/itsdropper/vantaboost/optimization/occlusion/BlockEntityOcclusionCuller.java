@@ -33,6 +33,7 @@ public final class BlockEntityOcclusionCuller {
     private static final double[] PROJECTED_FACE_BOUNDS = new double[4];
     private static final int[] FACE_CELL_RANGE = new int[4];
     private static final boolean ENABLED = OcclusionFeaturePolicy.isEnabled(
+            true,
             Boolean.getBoolean("vantaboost.enableBlockEntityOcclusion"),
             Boolean.getBoolean("vantaboost.disableBlockEntityOcclusion"));
     private static final boolean UNSUPPORTED_RENDERER_LOADED = ENABLED
@@ -57,7 +58,7 @@ public final class BlockEntityOcclusionCuller {
     private BlockEntityOcclusionCuller() {
     }
 
-    /** Returns whether the experimental block-entity culler was explicitly enabled at startup. */
+    /** Returns whether the experimental block-entity culler was enabled at startup. */
     public static boolean isEnabled() {
         return ENABLED;
     }
