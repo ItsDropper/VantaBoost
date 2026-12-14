@@ -349,6 +349,9 @@ final class VkStream {
 	void copyBuffer(long sourceBuffer, long sourceOffset, long destinationBuffer, long destinationOffset, long size) {
 		if (size <= 0) return;
 		VkCommandBuffer commands = beforeTransfer();
+		// Persistent table growth can read data uploaded by an earlier submission.
+		// Make all earlier transfer writes visible to this transfer read/write.
+		transferBarrier();
 		recordBufferCopy(size);
 		try (MemoryStack stack = stackPush()) {
 			VkBufferCopy.Buffer region = VkBufferCopy.calloc(1, stack);
