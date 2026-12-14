@@ -106,7 +106,9 @@ final class VkMeshPipeline implements AutoCloseable {
 				vec3 center = (lower + upper) * 0.5;
 				vec3 extent = (upper - lower) * 0.5;
 				vec4 clipCenter = veloHiZ.viewProjection * vec4(center, 1.0);
-				vec4 clipExtent = abs(veloHiZ.viewProjection) * vec4(extent, 0.0);
+				vec4 clipExtent = abs(veloHiZ.viewProjection[0]) * extent.x
+						+ abs(veloHiZ.viewProjection[1]) * extent.y
+						+ abs(veloHiZ.viewProjection[2]) * extent.z;
 				vec4 clipMin = clipCenter - clipExtent;
 				vec4 clipMax = clipCenter + clipExtent;
 				if (clipMin.w <= 0.0001 || clipMin.z < 0.0) return false;
