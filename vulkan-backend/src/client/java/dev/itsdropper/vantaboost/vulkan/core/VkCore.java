@@ -64,6 +64,8 @@ public final class VkCore implements AutoCloseable {
 	public final boolean meshShader;
 	/** Task shaders are optional; mesh shaders can also be dispatched directly. */
 	public final boolean taskShader;
+	/** Device satisfies the exact workgroup, payload and output limits used by VantaBoost's mesh path. */
+	public final boolean meshShaderLimitsSupported;
 	/** Maximum legal one-dimensional task-shader dispatch, queried from VK_EXT_mesh_shader. */
 	public final int maxTaskWorkGroupDispatch;
 	/** Maximum legal one-dimensional mesh-shader dispatch emitted by one task workgroup. */
@@ -211,10 +213,11 @@ public final class VkCore implements AutoCloseable {
 			vkGetPhysicalDeviceFeatures2(physicalDevice, features2);
 			bufferDeviceAddress = supported12.bufferDeviceAddress();
 			meshShader = meshSupported != null && meshSupported.meshShader();
-			taskShader = meshShader && meshSupported.taskShader();
+			boolean taskFeature = meshShader && meshSupported.taskShader();
 			int taskDispatchLimit = 1;
 			int meshDispatchLimit = 1;
-			if (taskShader) {
+			boolean meshLimits = false;
+			if (taskFeature) {
 				VkPhysicalDeviceMeshShaderPropertiesEXT meshProperties =
 						VkPhysicalDeviceMeshShaderPropertiesEXT.calloc(stack).sType$Default();
 				VkPhysicalDeviceProperties2 properties2 = VkPhysicalDeviceProperties2.calloc(stack).sType$Default()
@@ -224,10 +227,23 @@ public final class VkCore implements AutoCloseable {
 						meshProperties.maxTaskWorkGroupTotalCount());
 				meshDispatchLimit = Math.min(meshProperties.maxMeshWorkGroupCount(0),
 						meshProperties.maxMeshWorkGroupTotalCount());
-				if (taskDispatchLimit <= 0 || meshDispatchLimit <= 0) {
-					throw new IllegalStateException("Vulkan reported an invalid task-shader dispatch limit");
-				}
+				// The task shader declares 32 invocations, a 272-byte payload and
+				// 152 bytes of shared storage. The mesh shader emits at most
+				// 168 vertices, 84 triangles and 10,416 bytes of output.
+				meshLimits = taskDispatchLimit > 0 && meshDispatchLimit > 0
+						&& meshProperties.maxTaskWorkGroupInvocations() >= 32
+						&& meshProperties.maxTaskWorkGroupSize(0) >= 32
+						&& meshProperties.maxTaskPayloadSize() >= 272
+						&& meshProperties.maxTaskPayloadAndSharedMemorySize() >= 424
+						&& meshProperties.maxMeshWorkGroupInvocations() >= 32
+						&& meshProperties.maxMeshWorkGroupSize(0) >= 32
+						&& meshProperties.maxMeshOutputVertices() >= 168
+						&& meshProperties.maxMeshOutputPrimitives() >= 84
+						&& meshProperties.maxMeshOutputMemorySize() >= 10416
+						&& meshProperties.maxMeshPayloadAndOutputMemorySize() >= 10688;
 			}
+			meshShaderLimitsSupported = taskFeature && meshLimits;
+			taskShader = meshShaderLimitsSupported;
 			maxTaskWorkGroupDispatch = taskDispatchLimit;
 			maxMeshWorkGroupDispatch = meshDispatchLimit;
 			VkPhysicalDeviceMeshShaderFeaturesEXT meshEnabled = null;
