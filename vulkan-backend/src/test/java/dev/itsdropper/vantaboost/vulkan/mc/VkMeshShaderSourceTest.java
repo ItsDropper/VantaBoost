@@ -58,7 +58,6 @@ class VkMeshShaderSourceTest {
     }
 
     @Test
-    @Test
     void sodiumFragmentShaderIsNormalizedForVulkanSpirv() {
         String fragment = """
                 #version 150
