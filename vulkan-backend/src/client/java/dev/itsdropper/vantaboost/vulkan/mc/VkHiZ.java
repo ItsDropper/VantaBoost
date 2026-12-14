@@ -1,17 +1,12 @@
 package dev.itsdropper.vantaboost.vulkan.mc;
 
-import java.nio.ByteBuffer;
 import java.nio.LongBuffer;
-import java.util.OptionalDouble;
 
-import com.mojang.blaze3d.textures.FilterMode;
-import com.mojang.blaze3d.textures.AddressMode;
 import dev.itsdropper.vantaboost.vulkan.core.ShaderCompiler;
 import dev.itsdropper.vantaboost.vulkan.core.VkCore;
 import org.joml.Matrix4f;
 import org.joml.Matrix4fc;
 import org.lwjgl.system.MemoryStack;
-import org.lwjgl.system.MemoryUtil;
 import org.lwjgl.vulkan.*;
 
 import static dev.itsdropper.vantaboost.vulkan.core.VkCore.check;
@@ -182,8 +177,8 @@ final class VkHiZ implements AutoCloseable {
         int sourceHeight = depth.getHeight(0);
         if (sourceWidth <= 0 || sourceHeight <= 0) return false;
 
-        ensureImage(sourceWidth, sourceHeight);
         stream.endRendering();
+        ensureImage(sourceWidth, sourceHeight);
         VkCommandBuffer commands = stream.cmd();
 
         imageBarrier(commands, depth.texture().image.handle(), depth.texture().aspect,
