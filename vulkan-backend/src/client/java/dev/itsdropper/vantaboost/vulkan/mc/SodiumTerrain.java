@@ -406,14 +406,11 @@ public final class SodiumTerrain {
 			while (capacity < required && (long) capacity * 2 <= maxEntries) capacity <<= 1;
 			if (capacity < required) capacity = (int) required;
 			long bytes = (long) capacity * VkMeshPipeline.REGION_RECORD_BYTES;
-			VkCore.Buffer replacement = device.core.createBuffer(bytes, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, true);
-			if (replacement.mapped() == 0) {
-				device.core.destroy(replacement);
-				throw new IllegalStateException("VantaBoost persistent terrain table is not host mapped");
-			}
+			VkCore.Buffer replacement = device.core.createBuffer(bytes,
+					VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_SRC_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT, false);
 			VkCore.Buffer previous = regionTable;
 			if (previous != null) {
-				MemoryUtil.memCopy(previous.mapped(), replacement.mapped(), regionTableBytes);
+				device.stream.copyBuffer(previous.handle(), 0, replacement.handle(), 0, regionTableBytes);
 			}
 			regionTable = replacement;
 			regionTableCapacity = capacity;
@@ -424,7 +421,8 @@ public final class SodiumTerrain {
 		}
 
 		if (!entry.uploaded) {
-			long at = regionTable.mapped() + (long) entry.id * VkMeshPipeline.REGION_RECORD_BYTES;
+			VkStream.Slice upload = device.stream.allocate(VkMeshPipeline.REGION_RECORD_BYTES);
+			long at = upload.address;
 			MemoryUtil.memPutLong(at, entry.vertexAddress);
 			MemoryUtil.memPutLong(at + 8, entry.indexAddress);
 			MemoryUtil.memPutLong(at + 16, entry.chunkAddress);
@@ -432,6 +430,8 @@ public final class SodiumTerrain {
 			MemoryUtil.memPutFloat(at + 28, entry.y);
 			MemoryUtil.memPutFloat(at + 32, entry.z);
 			MemoryUtil.memPutInt(at + 36, 0);
+			device.stream.copyBuffer(upload.buffer, upload.offset, regionTable.handle(),
+					(long) entry.id * VkMeshPipeline.REGION_RECORD_BYTES, VkMeshPipeline.REGION_RECORD_BYTES);
 			entry.uploaded = true;
 		}
 		return true;
@@ -447,13 +447,10 @@ public final class SodiumTerrain {
 		while (capacity < slotsRequired && (long) capacity * 2 <= maxSlots) capacity <<= 1;
 		if (capacity < slotsRequired) capacity = slotsRequired;
 		long bytes = (long) capacity * slotBytes;
-		VkCore.Buffer replacement = device.core.createBuffer(bytes, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, true);
-		if (replacement.mapped() == 0) {
-			device.core.destroy(replacement);
-			throw new IllegalStateException("VantaBoost persistent terrain draw table is not host mapped");
-		}
+		VkCore.Buffer replacement = device.core.createBuffer(bytes,
+				VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_SRC_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT, false);
 		VkCore.Buffer previous = drawTable;
-		if (previous != null) MemoryUtil.memCopy(previous.mapped(), replacement.mapped(), drawTableBytes);
+		if (previous != null) device.stream.copyBuffer(previous.handle(), 0, replacement.handle(), 0, drawTableBytes);
 		drawTable = replacement;
 		drawTableCapacity = capacity;
 		drawTableBytes = bytes;
@@ -488,7 +485,8 @@ public final class SodiumTerrain {
 		else freeDrawSlots.removeFirst();
 
 		int[] records = cached == null || cached.length < count * 3 ? new int[count * 3] : cached;
-		long at = drawTable.mapped() + (long) slot * VkMeshPipeline.MAX_DRAWS_PER_REGION * VkMeshPipeline.DRAW_RECORD_BYTES;
+		VkStream.Slice upload = device.stream.allocate((long) count * VkMeshPipeline.DRAW_RECORD_BYTES);
+		long at = upload.address;
 		for (int i = 0; i < count; i++) {
 			int record = i * 3;
 			int indexCount = MemoryUtil.memGetInt(elementCounts + (long) i * 4);
@@ -502,6 +500,9 @@ public final class SodiumTerrain {
 			MemoryUtil.memPutInt(at + 8, vertexOffset);
 			at += VkMeshPipeline.DRAW_RECORD_BYTES;
 		}
+		device.stream.copyBuffer(upload.buffer, upload.offset, drawTable.handle(),
+				(long) slot * VkMeshPipeline.MAX_DRAWS_PER_REGION * VkMeshPipeline.DRAW_RECORD_BYTES,
+				(long) count * VkMeshPipeline.DRAW_RECORD_BYTES);
 		int previousSlot = entry.drawSlot;
 		entry.drawRecords = records;
 		entry.drawSlot = slot;
@@ -989,6 +990,7 @@ public final class SodiumTerrain {
 				}
 				if (terrain.meshPipeline != null) {
 					if (drawSlot >= 0) {
+						if (!stream.isRendering()) commands = stream.beginRendering(color, extra, depth, false, 0, false, 1f);
 						queueMeshDraw(commands, terrain.meshPipeline,
 								globalsBuffer, globalsOffset, terrain.data.capacity(),
 								terrain.blocks, terrain.light, drawSlot, region.id, currentTime,
@@ -1002,6 +1004,8 @@ public final class SodiumTerrain {
 				}
 			}
 		}
+		// Table growth and uploads use transfer commands; resume dynamic rendering before graphics work.
+		if (!stream.isRendering()) commands = stream.beginRendering(color, extra, depth, false, 0, false, 1f);
 		TerrainDiagnostics.record("indexed", meshFallbackReason == null ? "indexed_path_selected" : meshFallbackReason, count);
 		// The mesh path above does not need the conventional graphics descriptors or vertex/index bindings.
 		if (pipeline != boundPipeline) {
