@@ -91,6 +91,24 @@ final class VkStream {
 	long statMeshFlushNanos;
 	int statTerrainDrawCalls;
 	int statMeshFlushes;
+	int statMeshRegions;
+	int statMeshDrawRecords;
+	int statMeshTaskGroups;
+	int statPersistentDrawHits;
+	int statPersistentDrawUpdates;
+
+	void recordMeshBatch(int regions, int drawRecords, int taskGroups) {
+		if (!STATS) return;
+		statMeshRegions += regions;
+		statMeshDrawRecords += drawRecords;
+		statMeshTaskGroups += taskGroups;
+	}
+
+	void recordPersistentDraw(boolean unchanged) {
+		if (!STATS) return;
+		if (unchanged) statPersistentDrawHits++;
+		else statPersistentDrawUpdates++;
+	}
 
 	void recordTerrainDraw(long nanos) {
 		statTerrainDrawNanos += nanos;
@@ -246,6 +264,10 @@ final class VkStream {
 						"terrain CPU per frame: draw {} ms ({} calls), mesh flush {} ms ({} flushes)",
 						statTerrainDrawNanos / 1e6 / 2000.0, statTerrainDrawCalls,
 						statMeshFlushNanos / 1e6 / 2000.0, statMeshFlushes);
+			org.slf4j.LoggerFactory.getLogger("vantaboost-vulkan").info(
+						"terrain GPU path per frame: {} regions, {} section draws, {} task groups; persistent draw records: {} unchanged, {} updated",
+						statMeshRegions / 2000.0, statMeshDrawRecords / 2000.0, statMeshTaskGroups / 2000.0,
+						statPersistentDrawHits, statPersistentDrawUpdates);
 			org.slf4j.LoggerFactory.getLogger("vantaboost-vulkan").info("live: {}, {} deferred, {} + {} ring blocks, {}",
 					core.memoryStats(), deferred.size(), bulk.retired.size(), gpu.retired.size(), liveStats.get());
 			gpuNanos = 0;
@@ -256,6 +278,8 @@ final class VkStream {
 			statUploadBytes = 0;
 			statTerrainDrawNanos = statMeshFlushNanos = 0;
 			statTerrainDrawCalls = statMeshFlushes = 0;
+			statMeshRegions = statMeshDrawRecords = statMeshTaskGroups = 0;
+			statPersistentDrawHits = statPersistentDrawUpdates = 0;
 		}
 	}
 
