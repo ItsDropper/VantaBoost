@@ -869,3 +869,18 @@ A genuine in-tree Vulkan backend is not a small mixin optimization. It requires 
 - Validation plan: Compile generated mesh/task SPIR-V, run Gradle tests and client mixin smoke tests, then compare GPU terrain time and p95/p99 frame times on identical repeated-index and low-reuse terrain scenes. Inspect rendered output and Vulkan validation messages.
 - Benchmark results: None yet.
 - Rollback condition: Revert if shader compilation/runtime validation fails, any occurrence maps to a different output vertex, rendered geometry differs, or repeated target-hardware runs regress GPU time or p95/p99 frame time.
+
+
+### [VB-90-P13] Timeline-safe pooling for oversized upload-ring allocations
+
+- Status: Implemented — CI validation pending; target-hardware benchmark required
+- Target Minecraft version: 1.21.11
+- Subsystem: Vulkan CPU-visible and staging upload rings
+- Relevant source path: `vulkan-backend/src/client/java/dev/itsdropper/vantaboost/vulkan/mc/VkStream.java`
+- Root cause: Allocations larger than the normal 4 MiB ring block bypassed the ring and created a dedicated Vulkan buffer. Each such allocation scheduled buffer destruction after its submission completed, so repeated large chunk uploads could repeatedly create and destroy large Vulkan buffers.
+- Mechanism: Oversized blocks are now retained in a size-aware FIFO pool. An allocation can reuse a block only if its capacity is sufficient and its recorded submission serial is no newer than the completed timeline value. Each allocation records the upcoming submission serial before returning the slice, preventing reuse within the same in-flight submission. The pool trims completed excess blocks above eight and destroys all retained blocks on ring close.
+- Expected effect: Avoids repeated Vulkan buffer creation/destruction for recurring oversized upload bursts, at the cost of retaining up to eight completed oversized buffers per ring until reuse or trim. Benefit applies only when allocations exceed 4 MiB and compatible bursts recur; no FPS gain is claimed.
+- Correctness constraints: Never reuse a block until its timeline serial is complete; never reuse an undersized block; preserve the slice's zero offset and mapped address; retain FIFO serial ordering for trimming; destroy every retained block during close.
+- Validation plan: Unit-test size and timeline eligibility; run Gradle tests and client mixin smoke tests; stress repeated oversized uploads with Vulkan validation and confirm no host/GPU lifetime errors. Compare allocation counts and CPU time with stats enabled.
+- Benchmark results: None yet.
+- Rollback condition: Revert if Vulkan validation reports use-after-free or memory hazards, pool growth is unbounded, allocation count does not improve for recurring large uploads, or repeated frame-time measurements regress.
