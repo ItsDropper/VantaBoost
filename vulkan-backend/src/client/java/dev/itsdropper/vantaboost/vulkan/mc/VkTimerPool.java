@@ -13,21 +13,27 @@ import static org.lwjgl.vulkan.VK13.*;
 /** Pairs of timestamp queries. */
 final class VkTimerPool {
 
-	private static final int SLOTS = 256;
+	private final int slots;
 
 	final VkStream stream;
 	final long handle;
 	private final ArrayDeque<Integer> free = new ArrayDeque<>();
 
 	VkTimerPool(VkStream stream) {
+		this(stream, 256);
+	}
+
+	VkTimerPool(VkStream stream, int slots) {
+		if (slots <= 0) throw new IllegalArgumentException("Timestamp query capacity must be positive");
 		this.stream = stream;
+		this.slots = slots;
 		try (MemoryStack stack = stackPush()) {
 			LongBuffer p = stack.mallocLong(1);
 			check(vkCreateQueryPool(stream.core.device, VkQueryPoolCreateInfo.calloc(stack).sType$Default()
-					.queryType(VK_QUERY_TYPE_TIMESTAMP).queryCount(SLOTS * 2), null, p), "query pool");
+					.queryType(VK_QUERY_TYPE_TIMESTAMP).queryCount(slots * 2), null, p), "query pool");
 			handle = p.get(0);
 		}
-		for (int i = 0; i < SLOTS; i++) {
+		for (int i = 0; i < slots; i++) {
 			free.add(i);
 		}
 	}
