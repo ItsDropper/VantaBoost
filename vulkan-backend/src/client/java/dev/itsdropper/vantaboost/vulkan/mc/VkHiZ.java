@@ -1,5 +1,6 @@
-import java.nio.ByteBuffer;
 package dev.itsdropper.vantaboost.vulkan.mc;
+
+import java.nio.ByteBuffer;
 
 import java.nio.LongBuffer;
 
