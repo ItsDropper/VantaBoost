@@ -380,6 +380,12 @@ public final class VkGpuDevice implements GpuDevice {
         return terrain;
     }
 
+	/** One Sodium command adapter per Vulkan device, independent of command-list scope lifetime. */
+	SodiumCommands sodiumCommands() {
+		if (sodiumCommands == null) sodiumCommands = new SodiumCommands(this);
+		return sodiumCommands;
+	}
+
 	VkHiZ hiz() {
 		if (hiz == null && !hizInitializationFailed) {
 			try {
