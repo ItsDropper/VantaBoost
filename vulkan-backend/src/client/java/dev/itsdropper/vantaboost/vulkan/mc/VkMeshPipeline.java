@@ -237,6 +237,7 @@ final class VkMeshPipeline implements AutoCloseable {
 			%CHUNK_DECL%
 			struct VeloTaskPayload {
 				uint drawIndices[32];
+				uint meshGroupOffsets[33];
 				uint visibleCount;
 				uint regionIndex;
 				int currentTime;
