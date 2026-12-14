@@ -28,6 +28,7 @@ class VkMeshShaderSourceTest {
         assertEquals(12, VkMeshPipeline.DRAW_RECORD_BYTES);
         assertEquals(40, VkMeshPipeline.REGION_RECORD_BYTES);
         assertEquals(16, VkMeshPipeline.REGION_GROUP_RECORD_BYTES);
+        assertEquals(256, VkMeshPipeline.MAX_DRAWS_PER_REGION);
 
         String task = VkMeshPipeline.taskShaderSource();
         assertTrue(task.contains("binding = 6, std430) readonly buffer DrawData"));
@@ -38,6 +39,7 @@ class VkMeshShaderSourceTest {
         assertTrue(task.contains("veloRegionVisible"));
         assertTrue(task.contains("regionUpper = vec3(firstRegion.regionX + 130.0, firstRegion.regionY + 66.0, firstRegion.regionZ + 130.0)"));
         assertTrue(task.contains("lane < veloDrawCount"));
+        assertTrue(VkMeshPipeline.meshShaderSource("layout(std140) uniform ChunkData { vec4 value; };\nin uvec2 a_Position;\nin vec4 a_Color;\nin uvec2 a_TexCoord;\nin uvec4 a_LightAndData;\nout vec4 v_Color;\nout vec2 v_TexCoord;\nout vec2 v_FragDistance;\nout float fadeFactor;\nflat out uint v_Material;\nuniform sampler2D u_LightTex;\nvoid _vert_init() {}\nvoid main() { _vert_init(); gl_Position = vec4(0.0); v_Color = vec4(1.0); v_TexCoord = vec2(0.0); v_FragDistance = vec2(0.0); fadeFactor = 1.0; v_Material = 0u; }", "layout(push_constant) uniform VeloPush { vec3 u_RegionOffset; int u_CurrentTime; };\nlayout(std140) uniform VeloTerrain { mat4 u_ProjectionMatrix; };").contains("veloHashKeys[512]"));
 
     }
 
@@ -53,17 +55,20 @@ class VkMeshShaderSourceTest {
     @Test
     void regionMetadataIdsAreNotReusedUntilRetired() {
         TerrainRegionRegistry registry = new TerrainRegionRegistry();
-        List<Integer> retired = new ArrayList<>();
+        List<TerrainRegionRegistry.Entry> retired = new ArrayList<>();
         TerrainRegionRegistry.Entry first = registry.upsert(null, 0, 0, 0,
                 1, 0, 64, 101, 2, 0, 32, 202, 3, 0, 16, 303, retired::add);
         TerrainRegionRegistry.Entry unchanged = registry.upsert(null, 0, 0, 0,
                 1, 0, 64, 101, 2, 0, 32, 202, 3, 0, 16, 303, retired::add);
         assertEquals(first.id, unchanged.id);
 
+        first.drawSlot = 7;
+        first.drawCount = 12;
         TerrainRegionRegistry.Entry changed = registry.upsert(null, 16, 0, 0,
                 1, 0, 64, 101, 2, 0, 32, 202, 3, 0, 16, 303, retired::add);
         assertTrue(changed.id != first.id);
-        assertEquals(List.of(first.id), retired);
+        assertEquals(List.of(first), retired);
+        assertEquals(7, retired.get(0).drawSlot);
 
         registry.release(first.id);
         TerrainRegionRegistry.Entry reused = registry.upsert(null, 32, 0, 0,
@@ -72,13 +77,44 @@ class VkMeshShaderSourceTest {
     }
 
     @Test
-    void compactingTaskShaderCompilesToSpirv() {
+    void compactingTaskAndVertexReuseMeshShadersCompileToSpirv() {
+        String vertex = """
+                #version 150
+                layout(std140) uniform ChunkData { vec4 value; };
+                in uvec2 a_Position;
+                in vec4 a_Color;
+                in uvec2 a_TexCoord;
+                in uvec4 a_LightAndData;
+                out vec4 v_Color;
+                out vec2 v_TexCoord;
+                out vec2 v_FragDistance;
+                out float fadeFactor;
+                flat out uint v_Material;
+                uniform sampler2D u_LightTex;
+                void _vert_init() {}
+                void main() {
+                    _vert_init();
+                    gl_Position = vec4(0.0);
+                    v_Color = vec4(1.0);
+                    v_TexCoord = vec2(0.0);
+                    v_FragDistance = vec2(0.0);
+                    fadeFactor = 1.0;
+                    v_Material = 0u;
+                }
+                """;
+        String block = """
+                layout(push_constant) uniform VeloPush { vec3 u_RegionOffset; int u_CurrentTime; };
+                layout(std140) uniform VeloTerrain { mat4 u_ProjectionMatrix; };
+                """;
         try (ShaderCompiler compiler = new ShaderCompiler()) {
-            ByteBuffer spirv = compiler.compileTask(VkMeshPipeline.taskShaderSource(), "vantaboost-terrain-task");
+            ByteBuffer task = compiler.compileTask(VkMeshPipeline.taskShaderSource(), "vantaboost-terrain-task");
+            ByteBuffer mesh = compiler.compileMesh(VkMeshPipeline.meshShaderSource(vertex, block), "vantaboost-terrain-mesh");
             try {
-                assertTrue(spirv.remaining() > 0, "task shader should produce SPIR-V");
+                assertTrue(task.remaining() > 0, "task shader should produce SPIR-V");
+                assertTrue(mesh.remaining() > 0, "mesh shader should produce SPIR-V");
             } finally {
-                MemoryUtil.memFree(spirv);
+                MemoryUtil.memFree(task);
+                MemoryUtil.memFree(mesh);
             }
         }
     }
