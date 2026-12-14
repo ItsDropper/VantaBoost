@@ -101,7 +101,6 @@ final class VkMeshPipeline implements AutoCloseable {
 			taskPayloadSharedEXT VeloTaskPayload veloPayload;
 			shared uint veloMeshGroupCounts[32];
 			shared uint veloVisibleCount;
-			shared uint veloInvalidDraw;
 			shared uint veloRegionVisible;
 			shared uint veloRegionIndex;
 			shared uint veloFirstDraw;
@@ -300,6 +299,7 @@ final class VkMeshPipeline implements AutoCloseable {
 				int currentTime;
 			};
 			taskPayloadSharedEXT VeloTaskPayload veloPayload;
+			shared uint veloInvalidDraw;
 			#define u_RegionOffset vec3(drawRegion.regionX, drawRegion.regionY, drawRegion.regionZ)
 			#define u_CurrentTime veloPayload.currentTime
 			%CHUNK_MACROS%
