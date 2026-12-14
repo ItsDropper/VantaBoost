@@ -5,6 +5,7 @@ import java.io.OutputStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
+import java.util.Properties;
 
 import net.fabricmc.loader.api.FabricLoader;
 import org.slf4j.LoggerFactory;
