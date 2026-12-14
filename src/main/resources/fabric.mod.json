@@ -19,6 +19,9 @@
     }
   ],
   "entrypoints": {
+    "preLaunch": [
+      "dev.itsdropper.vantaboost.VantaBoostPreLaunch"
+    ],
     "main": [
       "dev.itsdropper.vantaboost.VantaBoost"
     ],
