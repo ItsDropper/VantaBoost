@@ -944,3 +944,17 @@ A genuine in-tree Vulkan backend is not a small mixin optimization. It requires 
 - Validation plan: Unit-test default-on, explicit-enable, and force-disable policy; run client smoke tests for normal default-on, combined, entity-only, block-entity-only, and forced-off configurations. Follow with in-game visual regression testing across vanilla, Iris-without-pack, Iris-with-pack, Canvas/Entity Culling, and VulkanMod paths before treating either feature as performance-accepted.
 - Benchmark results: None. This change does not establish a performance improvement.
 - Rollback condition: Revert default activation if any supported renderer/mod combination hides visible entities or block entities, produces a mixin startup failure, or regresses frame-time distributions.
+
+
+### [VB-90-P18] Preserve Sodium region-local fade clocks without flushing every region
+
+- Status: Implemented — automated validation pending; target-GPU performance not yet measured
+- Target: Minecraft 1.21.11 / Sodium 0.8.12
+- Subsystem: GPU task/mesh region batching
+- Verified source behavior: Sodium 0.8.12 `DefaultChunkRenderer.setModelMatrixUniforms` passes `System.currentTimeMillis() - region.getCreationTime()` to `setChunkData`. The time base is per render region, not global frame time.
+- Previous mechanism: VantaBoost stored one `pendingCurrentTime` for an entire mesh batch and required every queued region to have the same value. Since regions are created at different times, this compatibility check commonly flushed between regions and defeated multi-region batching.
+- Fix: Extend `RegionGroupCommand` from 8 to 12 bytes and store each group's own signed `currentTime`. The task shader copies the selected group's time into its task payload, preserving Sodium's fade semantics while allowing different regions to share one task dispatch. Remove the batch-wide time equality constraint and shrink task push constants from 104 to 100 bytes because the per-batch time field is no longer needed.
+- Correctness constraints: Every task group must retain the current time of its owning Sodium region. Do not replace it with a global wall-clock value or a time sampled from another region.
+- Validation: Unit tests assert the 12-byte record and task shader's per-group time source; Gradle CI pending. No RTX 3060 benchmark or in-game fade validation claimed yet.
+- Expected impact: Fewer task/mesh dispatch flushes when many regions are visible. Actual FPS gain remains unmeasured.
+
