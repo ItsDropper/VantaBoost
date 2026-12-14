@@ -130,6 +130,7 @@ public final class SodiumTerrain {
 		boolean modelViewSet;
 		boolean dirty = true;
 		int vertexStride;
+		boolean meshVertexLayoutSupported;
 		String meshTaskSource;
 		String meshVertexSource;
 		String meshFragmentSource;
@@ -758,7 +759,8 @@ public final class SodiumTerrain {
 		terrain.pipeline = device.pipelines.custom(pass.getPipeline(), declare(vertex, block.toString()),
 				geometry == null ? null : declare(geometry, block.toString()), declare(fragment, block.toString()), INPUTS, attributes.toArray(VkPipelines.Attribute[]::new), stride, PUSH_BYTES,
 				label);
-		if (geometry == null && stride == 20) {
+		terrain.meshVertexLayoutSupported = supportsMeshVertexLayout(vertexType);
+		if (geometry == null && terrain.meshVertexLayoutSupported) {
 			terrain.meshTaskSource = VkMeshPipeline.taskShaderSource();
 			terrain.meshVertexSource = VkMeshPipeline.meshShaderSource(vertex, block.toString());
 			terrain.meshFragmentSource = VkMeshPipeline.fragmentShaderSource(fragment, block.toString());
@@ -790,6 +792,28 @@ public final class SodiumTerrain {
 	}
 
 	/** GL's attribute description to a Vulkan format. */
+	private static boolean supportsMeshVertexLayout(ChunkVertexType vertexType) {
+		if (vertexType.getVertexFormat().getStride() != 20) return false;
+		GlVertexAttributeBinding[] bindings = vertexType.getVertexFormat().getShaderBindings();
+		if (bindings.length != 4) return false;
+		int[] formats = {0x1405, 0x1401, 0x1403, 0x1401}; // UINT, UBYTE, USHORT, UBYTE
+		int[] counts = {2, 4, 2, 4};
+		int[] offsets = {0, 8, 12, 16};
+		boolean[] integer = {true, false, true, true};
+		boolean[] normalized = {false, true, false, false};
+		boolean[] found = new boolean[4];
+		for (GlVertexAttributeBinding binding : bindings) {
+			int index = binding.getIndex();
+			if (index < 0 || index >= 4 || found[index]) return false;
+			found[index] = true;
+			if (binding.getFormat() != formats[index] || binding.getCount() != counts[index]
+					|| binding.getPointer() != offsets[index] || binding.isIntType() != integer[index]
+					|| binding.isNormalized() != normalized[index]) return false;
+		}
+		for (boolean present : found) if (!present) return false;
+		return true;
+	}
+
 	private static int format(GlVertexAttributeBinding binding) {
 		int count = binding.getCount();
 		int[] formats = switch (binding.getFormat()) {
@@ -844,6 +868,7 @@ public final class SodiumTerrain {
 		if (!device.core.bufferDeviceAddress) return "buffer_device_address_unavailable";
 		if (vertexAddress == 0 || indexAddress == 0 || chunkAddress == 0) return "zero_device_address";
 		if (terrain.vertexStride != 20) return "unsupported_vertex_stride_" + terrain.vertexStride;
+		if (!terrain.meshVertexLayoutSupported) return "unsupported_compact_vertex_layout";
 		// The mesh fetch reads uint32 indices and expands complete Sodium quads.
 		if (indexType.getStride() != Integer.BYTES) return "mesh_index_type_unsupported";
 		if (!meshBatchHasQuadAlignedDraws(elementCounts, elementPointers, indexShift, count)) {
