@@ -342,6 +342,7 @@ public final class SodiumTerrain {
 	private int pendingEntries;
 	private int pendingDrawRecords;
 	private int pendingTaskGroupCount;
+	private int pendingCurrentTime;
 	private final long descriptors = MemoryUtil.nmemCalloc(16, VkPipelines.DESCRIPTOR_STRIDE);
 
 	SodiumTerrain(VkGpuDevice device) {
@@ -360,7 +361,7 @@ public final class SodiumTerrain {
 				drawTable.handle(), 0, drawTableBytes,
 				regionTable.handle(), 0, regionTableBytes,
 				regionAggregate.buffer, regionAggregate.offset, pendingRegionBytes,
-				pendingProjection, pendingModelView, pendingTaskGroupCount);
+				pendingProjection, pendingModelView, pendingCurrentTime, pendingTaskGroupCount);
 		device.stream.statDraws -= pendingEntries - 1;
 		device.stream.recordMeshBatch(pendingEntries, pendingDrawRecords, pendingTaskGroupCount);
 		pendingEntries = 0;
@@ -516,6 +517,7 @@ public final class SodiumTerrain {
 				&& pendingGlobalsRange == globalsRange && pendingBlocks == blocks && pendingLight == light
 				&& pendingColor == color && pendingDepth == depth
 				&& pendingProjection.equals(projection) && pendingModelView.equals(modelView)
+				&& pendingCurrentTime == currentTime
 				&& pendingRegionBytes + (long) taskGroups * VkMeshPipeline.REGION_GROUP_RECORD_BYTES <= maxStorage;
 		if (pendingEntries != 0 && !compatible) flushMeshBatch();
 		if (pendingEntries == 0) {
@@ -528,6 +530,7 @@ public final class SodiumTerrain {
 			pendingLight = light;
 			pendingProjection.set(projection);
 			pendingModelView.set(modelView);
+			pendingCurrentTime = currentTime;
 			pendingColor = color;
 			pendingDepth = depth;
 		}
@@ -543,10 +546,13 @@ public final class SodiumTerrain {
 		}
 		for (int i = 0; i < taskGroups; i++) {
 			long at = pendingRegionStagingAddress + pendingRegionBytes + (long) i * VkMeshPipeline.REGION_GROUP_RECORD_BYTES;
+			int firstDraw = drawSlot * VkMeshPipeline.MAX_DRAWS_PER_REGION + i * VkMeshPipeline.TASK_GROUP_SIZE;
+			int groupDrawCount = Math.min(VkMeshPipeline.TASK_GROUP_SIZE, count - i * VkMeshPipeline.TASK_GROUP_SIZE);
+			if ((firstDraw & 31) != 0 || groupDrawCount < 1 || groupDrawCount > VkMeshPipeline.TASK_GROUP_SIZE) {
+				throw new IllegalStateException("Invalid VantaBoost task-group draw range");
+			}
 			MemoryUtil.memPutInt(at, regionId);
-			MemoryUtil.memPutInt(at + 4, currentTime);
-			MemoryUtil.memPutInt(at + 8, drawSlot * VkMeshPipeline.MAX_DRAWS_PER_REGION + i * VkMeshPipeline.TASK_GROUP_SIZE);
-			MemoryUtil.memPutInt(at + 12, Math.min(VkMeshPipeline.TASK_GROUP_SIZE, count - i * VkMeshPipeline.TASK_GROUP_SIZE));
+			MemoryUtil.memPutInt(at + 4, firstDraw | (groupDrawCount - 1));
 		}
 		pendingEntries++;
 		pendingDrawRecords += count;
