@@ -1,17 +1,24 @@
 package dev.itsdropper.vantaboost.vulkan.mixin;
 
 /**
- * Renderer compatibility policy for the optional Vulkan backend.
+ * Fail-closed renderer compatibility policy for the optional Vulkan backend.
  *
- * Iris owns an OpenGL shader-pack pipeline. The Vulkan backend currently
- * replaces Minecraft's GL calls and cannot preserve that pipeline, so it
- * must remain completely inactive when Iris is present.
+ * The current Sodium bridge is compiled and tested against Sodium 0.8.12
+ * for Minecraft 1.21.11. Unknown renderer versions must stay on OpenGL
+ * rather than entering a partially compatible Vulkan path.
  */
 final class VulkanCompatibility {
+    static final String SUPPORTED_SODIUM_VERSION = "mc1.21.11-0.8.12";
+
     private VulkanCompatibility() {
     }
 
-    static boolean isBackendAllowed(boolean irisLoaded) {
-        return !irisLoaded;
+    static boolean isBackendAllowed(boolean irisLoaded, String sodiumVersion) {
+        return !irisLoaded && isSupportedSodiumVersion(sodiumVersion);
+    }
+
+    static boolean isSupportedSodiumVersion(String sodiumVersion) {
+        return SUPPORTED_SODIUM_VERSION.equals(sodiumVersion)
+                || "0.8.12".equals(sodiumVersion);
     }
 }
