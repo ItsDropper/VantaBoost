@@ -300,21 +300,17 @@ final class VkMeshPipeline implements AutoCloseable {
 					for (uint probe = 0u; probe < 512u; probe++) {
 						uint slot = (hash + probe) & 511u;
 						uint previous = atomicCompSwap(veloHashKeys[slot], 0xffffffffu, vertexIndex);
-						if (previous == 0xffffffffu || previous == vertexIndex) break;
+						if (previous == 0xffffffffu) {
+							uint unique = atomicAdd(veloUniqueCount, 1u);
+							veloHashValues[slot] = unique;
+							veloUniqueVertices[unique] = vertexIndex;
+							break;
+						}
+						if (previous == vertexIndex) break;
 					}
 				}
-				barrier();
-
-				// Assign one compact output index per occupied hash slot. This separate
-				// pass avoids publishing a key before its output index is initialized.
-				for (uint slot = gl_LocalInvocationIndex; slot < 512u; slot += gl_WorkGroupSize.x) {
-					uint key = veloHashKeys[slot];
-					if (key != 0xffffffffu) {
-						uint unique = atomicAdd(veloUniqueCount, 1u);
-						veloHashValues[slot] = unique;
-						veloUniqueVertices[unique] = key;
-					}
-				}
+				// The winning insertion publishes both the key and its compact ID.
+				// No invocation reads the ID until this workgroup barrier completes.
 				barrier();
 
 				for (uint i = gl_LocalInvocationIndex; i < vertexCount; i += gl_WorkGroupSize.x) {
