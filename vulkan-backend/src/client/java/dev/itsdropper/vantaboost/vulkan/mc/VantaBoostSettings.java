@@ -26,7 +26,7 @@ public final class VantaBoostSettings {
         if (Files.isRegularFile(FILE)) {
             try (InputStream input = Files.newInputStream(FILE)) {
                 properties.load(input);
-                gpuMeshPath = Boolean.parseBoolean(properties.getProperty("gpuMeshPath", "false"));
+                gpuMeshPath = Boolean.parseBoolean(properties.getProperty("gpuMeshPath", "true"));
             } catch (IOException error) {
                 LoggerFactory.getLogger("vantaboost-vulkan").warn("Could not load VantaBoost settings", error);
             }
