@@ -43,7 +43,9 @@ final class VkMeshPipeline implements AutoCloseable {
 	static int taskGroupCount(int drawCount) {
 		return (drawCount + TASK_GROUP_SIZE - 1) / TASK_GROUP_SIZE;
 	}
-	static final int INDICES_PER_MESH = 252;
+	static final int QUADS_PER_MESH = 42;
+	static final int INDICES_PER_MESH = QUADS_PER_MESH * 6;
+	static final int VERTICES_PER_MESH = QUADS_PER_MESH * 4;
 
 	static long meshWorkGroupCount(long indexCount) {
 		return indexCount <= 0 ? 0 : (indexCount + INDICES_PER_MESH - 1) / INDICES_PER_MESH;
@@ -247,7 +249,7 @@ final class VkMeshPipeline implements AutoCloseable {
 			#extension GL_EXT_buffer_reference : require
 			#extension GL_EXT_shader_explicit_arithmetic_types_int64 : require
 			layout(local_size_x = 32) in;
-			layout(triangles, max_vertices = 252, max_primitives = 84) out;
+			layout(triangles, max_vertices = 168, max_primitives = 84) out;
 			struct DrawCommand {
 				uint indexCount;
 				uint firstIndex;
@@ -303,25 +305,39 @@ final class VkMeshPipeline implements AutoCloseable {
 					SetMeshOutputsEXT(0u, 0u);
 					return;
 				}
-				uint vertexCount = min(252u, draw.indexCount - firstIndex);
-				vertexCount -= vertexCount % 3u;
-				uint primitiveCount = vertexCount / 3u;
+				uint segmentIndexCount = min(252u, draw.indexCount - firstIndex);
+				// Sodium's shared quad index buffer emits {0,1,2, 2,3,0}.
+				// Keep the four source vertices and rebuild the two triangles,
+				// preserving the indexed path's exact winding without running
+				// the vertex shader twice for the shared diagonal vertices.
+				if (segmentIndexCount < 6u || (segmentIndexCount % 6u) != 0u) {
+					SetMeshOutputsEXT(0u, 0u);
+					return;
+				}
+				uint quadCount = segmentIndexCount / 6u;
+				uint vertexCount = quadCount * 4u;
+				uint primitiveCount = quadCount * 2u;
 				VertexData vertices = VertexData(drawRegion.vertexAddress);
 				IndexData indices = IndexData(drawRegion.indexAddress);
 				ChunkDataRef chunkData = ChunkDataRef(drawRegion.chunkAddress);
 
-				// Conservative baseline: expand each index directly into a mesh vertex.
-				// This avoids shared hash-table races and proves the mesh output/index ABI first.
 				SetMeshOutputsEXT(vertexCount, primitiveCount);
 				barrier();
-				for (uint i = gl_LocalInvocationIndex; i < vertexCount; i += gl_WorkGroupSize.x) {
-					uint index = indices.indexWords[draw.firstIndex + firstIndex + i];
-					uint vertexIndex = uint(int(index) + draw.vertexOffset);
-					processVertex(vertexIndex, i, draw, drawRegion, vertices, chunkData);
-				}
-				for (uint primitive = gl_LocalInvocationIndex; primitive < primitiveCount; primitive += gl_WorkGroupSize.x) {
-					uint first = primitive * 3u;
-					gl_PrimitiveTriangleIndicesEXT[primitive] = uvec3(first, first + 1u, first + 2u);
+				for (uint quad = gl_LocalInvocationIndex; quad < quadCount; quad += gl_WorkGroupSize.x) {
+					uint indexBase = draw.firstIndex + firstIndex + quad * 6u;
+					uint i0 = indices.indexWords[indexBase + 0u];
+					uint i1 = indices.indexWords[indexBase + 1u];
+					uint i2 = indices.indexWords[indexBase + 2u];
+					uint i3 = indices.indexWords[indexBase + 4u];
+					uint vertexBase = quad * 4u;
+					processVertex(uint(int(i0) + draw.vertexOffset), vertexBase + 0u, draw, drawRegion, vertices, chunkData);
+					processVertex(uint(int(i1) + draw.vertexOffset), vertexBase + 1u, draw, drawRegion, vertices, chunkData);
+					processVertex(uint(int(i2) + draw.vertexOffset), vertexBase + 2u, draw, drawRegion, vertices, chunkData);
+					processVertex(uint(int(i3) + draw.vertexOffset), vertexBase + 3u, draw, drawRegion, vertices, chunkData);
+					gl_PrimitiveTriangleIndicesEXT[quad * 2u + 0u] =
+							uvec3(vertexBase + 0u, vertexBase + 1u, vertexBase + 2u);
+					gl_PrimitiveTriangleIndicesEXT[quad * 2u + 1u] =
+							uvec3(vertexBase + 2u, vertexBase + 3u, vertexBase + 0u);
 				}
 			}
 			""";
