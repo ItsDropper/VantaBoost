@@ -814,3 +814,15 @@ A genuine in-tree Vulkan backend is not a small mixin optimization. It requires 
 - Correctness constraints: Do not apply any Vulkan redirect mixin when Iris is loaded; do not add a hard Iris dependency; do not change the default OpenGL path or non-Iris Vulkan path.
 - Validation plan: Unit-test the compatibility policy; run backend Gradle tests/build and client mixin smoke tests with and without Iris. On a real client, verify Iris loads, shader packs can be enabled/reloaded, and no Vulkan window/render-system redirection logs appear.
 - Benchmark results: Not applicable; this is a compatibility fix, not an FPS optimization.
+
+
+### [VB-90-P9] Fail-closed Sodium renderer ABI compatibility gate
+
+- Status: Implemented — CI and runtime matrix validation pending
+- Subsystem: Vulkan renderer startup and Sodium bridge
+- Root cause: The Vulkan terrain bridge compiles against Sodium 0.8.12 for Minecraft 1.21.11, but startup previously enabled Vulkan whenever Iris was absent and applied Sodium mixins based only on the mod ID. Missing Sodium or an ABI-changing Sodium release could therefore leave the Vulkan renderer active without the terrain integration it requires, or apply redirects against an unvalidated Sodium ABI.
+- Mechanism: Read Sodium's installed Fabric metadata version during Mixin plugin initialization. Permit Vulkan only when Iris is absent and Sodium is exactly the tested `mc1.21.11-0.8.12` release (or its plain `0.8.12` version form). Missing, unknown, and prerelease versions fail closed to the normal OpenGL renderer. Existing Sodium mixins remain conditionally applied only when Sodium is present.
+- Compatibility boundary: This deliberately supports one known Sodium ABI, not a broad speculative version range. Add future versions only after compiling against their artifacts and passing client mixin smoke tests.
+- Correctness constraints: Do not hard-depend on Sodium at Fabric metadata level; VantaBoost must remain usable with vanilla OpenGL when Sodium is absent or unsupported. Do not initialize Vulkan or set Vulkan-only LWJGL properties on rejected configurations.
+- Validation plan: Unit-test Iris precedence, absent Sodium, supported stable version, older/newer versions, and prerelease rejection; run Gradle tests and all client mixin smoke tests. Runtime matrix still needs vanilla/no-Sodium, supported Sodium, unsupported Sodium, and Iris + Sodium.
+- Benchmark results: Not applicable; this is startup and renderer compatibility hardening.
