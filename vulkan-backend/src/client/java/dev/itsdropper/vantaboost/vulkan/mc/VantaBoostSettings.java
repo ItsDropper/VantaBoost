@@ -13,7 +13,9 @@ import org.slf4j.LoggerFactory;
 
 /** Runtime switches exposed through Vanta Client and persisted in config/vantaboost.properties. */
 public final class VantaBoostSettings {
-    private static final Path FILE = FabricLoader.getInstance().getConfigDir().resolve("vantaboost.properties");
+    private static Path file() {
+        return FabricLoader.getInstance().getConfigDir().resolve("vantaboost.properties");
+    }
     private static final String GPU_MESH_PATH_PROPERTY = "gpuMeshPathExperimental";
     // The indexed renderer is the known-good path. Mesh shaders remain an explicit experiment
     // until the prior VK_ERROR_DEVICE_LOST / missing-terrain regression is verified on hardware.
@@ -24,8 +26,9 @@ public final class VantaBoostSettings {
     /** Called once during the backend's normal client initialization, not from the API descriptor factory. */
     public static void load() {
         Properties properties = new Properties();
-        if (Files.isRegularFile(FILE)) {
-            try (InputStream input = Files.newInputStream(FILE)) {
+        Path file = file();
+        if (Files.isRegularFile(file)) {
+            try (InputStream input = Files.newInputStream(file)) {
                 properties.load(input);
             } catch (IOException error) {
                 LoggerFactory.getLogger("vantaboost-vulkan").warn("Could not load VantaBoost settings", error);
@@ -48,16 +51,17 @@ public final class VantaBoostSettings {
         gpuMeshPath = enabled;
         Properties properties = new Properties();
         properties.setProperty(GPU_MESH_PATH_PROPERTY, Boolean.toString(enabled));
-        Path temporary = FILE.resolveSibling(FILE.getFileName() + ".tmp");
+        Path file = file();
+        Path temporary = file.resolveSibling(file.getFileName() + ".tmp");
         try {
-            Files.createDirectories(FILE.getParent());
+            Files.createDirectories(file.getParent());
             try (OutputStream output = Files.newOutputStream(temporary)) {
                 properties.store(output, "VantaBoost renderer settings");
             }
             try {
-                Files.move(temporary, FILE, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
+                Files.move(temporary, file, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
             } catch (IOException atomicMoveUnsupported) {
-                Files.move(temporary, FILE, StandardCopyOption.REPLACE_EXISTING);
+                Files.move(temporary, file, StandardCopyOption.REPLACE_EXISTING);
             }
         } catch (IOException error) {
             LoggerFactory.getLogger("vantaboost-vulkan").warn("Could not save VantaBoost settings", error);
