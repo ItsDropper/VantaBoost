@@ -44,6 +44,8 @@ public final class VkGpuDevice implements GpuDevice {
 	final VkTimerPool profileTimers;
 	private final VkCommandEncoderImpl encoder;
 	private SodiumTerrain terrain;
+	private VkHiZ hiz;
+	private boolean hizInitializationFailed;
 	private final java.util.HashMap<String, VkSlot> slots = new java.util.HashMap<>();
 	/** The names Minecraft passes are mostly the same string objects: found by identity before by content. */
 	private final java.util.IdentityHashMap<String, VkSlot> slotsByName = new java.util.IdentityHashMap<>();
@@ -362,6 +364,7 @@ public final class VkGpuDevice implements GpuDevice {
             stream.submit(0, 0);
             vkDeviceWaitIdle(core.device);
             terrain.clear();
+            invalidateHiZ();
         }
     }
 
@@ -371,6 +374,36 @@ public final class VkGpuDevice implements GpuDevice {
         }
         return terrain;
     }
+
+	VkHiZ hiz() {
+		if (hiz == null && !hizInitializationFailed) {
+			try {
+				hiz = new VkHiZ(core, stream);
+				if (!hiz.available()) {
+					org.slf4j.LoggerFactory.getLogger("vantaboost-vulkan")
+							.info("Hi-Z occlusion unavailable: R32_SFLOAT storage+sampling is unsupported");
+				}
+			} catch (RuntimeException e) {
+				hizInitializationFailed = true;
+				org.slf4j.LoggerFactory.getLogger("vantaboost-vulkan")
+						.warn("Hi-Z occlusion initialization failed; retaining frustum-only culling: {}", e.toString());
+			}
+		}
+		return hiz;
+	}
+
+	boolean captureHiZ(VkGpuTextureView depth, Matrix4fc projection, Matrix4fc modelView, long regionGeneration) {
+		VkHiZ manager = hiz();
+		return manager != null && manager.capture(depth, projection, modelView, regionGeneration);
+	}
+
+	boolean isHiZValid(VkGpuTextureView depth, Matrix4fc projection, Matrix4fc modelView, long regionGeneration) {
+		return hiz != null && hiz.isValid(depth, projection, modelView, regionGeneration);
+	}
+
+	void invalidateHiZ() {
+		if (hiz != null) hiz.invalidate();
+	}
 
 	@Override
 	public List<String> getEnabledExtensions() {
@@ -395,6 +428,10 @@ public final class VkGpuDevice implements GpuDevice {
 		vkDeviceWaitIdle(core.device);
 		if (terrain != null) {
 			terrain.close();
+		}
+		if (hiz != null) {
+			hiz.close();
+			hiz = null;
 		}
 		pipelines.close();
 		presenter.close();
