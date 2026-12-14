@@ -297,7 +297,7 @@ final class VkStream {
 			org.slf4j.LoggerFactory.getLogger("vantaboost-vulkan").info(
 						"Sodium buffer traffic per frame: {} KB upload, {} KB copy across {} copies, {} KB new arena storage across {} allocations, {} allocation reuses",
 						statSodiumUploadBytes / 2000.0 / 1024.0, statBufferCopyBytes / 2000.0 / 1024.0,
-						statBufferCopies, statBufferAllocationBytes / 2000.0 / 1024.0, statBufferAllocations);
+						statBufferCopies, statBufferAllocationBytes / 2000.0 / 1024.0, statBufferAllocations, statBufferReuses);
 			org.slf4j.LoggerFactory.getLogger("vantaboost-vulkan").info("live: {}, {} deferred, {} + {} ring blocks, {}",
 					core.memoryStats(), deferred.size(), bulk.retired.size(), gpu.retired.size(), liveStats.get());
 			gpuNanos = 0;
