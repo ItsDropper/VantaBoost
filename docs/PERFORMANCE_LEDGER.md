@@ -1,3 +1,17 @@
+### [VB-90-P14] Reuse sufficiently large Sodium arena allocations
+
+- Status: Implemented — CI validation pending; runtime workload validation required
+- Target Minecraft version: 1.21.11
+- Subsystem: Sodium buffer storage lifecycle and device-local arena allocation
+- Relevant source paths: `SodiumCommands.java`, `VkBufferArena.java`, and `VkStream.java`
+- Root cause: `allocateStorage` released a buffer's current arena allocation and requested a new one even when the existing allocation already had enough capacity. Repeated same-size or smaller storage re-specifications could therefore create avoidable allocator churn and deferred releases.
+- Mechanism: Keep an existing non-ring-backed allocation when its capacity is at least the requested size. Clear transfer-range tracking because the storage contents are re-specified, and count each reuse in the opt-in performance report. Ring-backed uploads and undersized allocations retain the existing replacement path.
+- Expected effect: Avoids needless arena free-list operations and allocation churn for reusable mutable buffers. It does not reduce bytes uploaded when the caller actually replaces the contents, and its impact depends on Sodium's allocateStorage call pattern.
+- Correctness constraints: Never reuse ring-backed transient storage; never reuse an undersized allocation; reset transfer range tracking; preserve the requested logical buffer size.
+- Validation plan: Unit-test the capacity policy; run Gradle and client mixin smoke tests; inspect allocation-reuse counters during terrain rebuilds and verify buffer contents after repeated allocateStorage calls.
+- Benchmark results: None yet. No FPS gain is claimed.
+- Rollback condition: Revert if buffer contents or offsets become stale, Vulkan validation reports hazards, or allocation reuse does not reduce arena churn in representative workloads.
+
 # Performance research ledger
 
 Record every investigated optimization, including rejected experiments. Compilation or a successful launch is not acceptance.
