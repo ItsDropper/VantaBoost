@@ -365,6 +365,16 @@ public final class VkCore implements AutoCloseable {
 
 	/** Why this machine can't run the renderer (no surface needed), or null if some card can. */
 	public static String probe() {
+		// VkInstance's LWJGL 3.3.3 capability discovery allocates all device extension
+		// properties on this thread's MemoryStack. Fail cleanly if another mod initialized
+		// the thread-local stack before VantaBoost could raise its configured capacity.
+		int stackCapacity = MemoryStack.stackGet().getSize();
+		int requiredStackCapacity = 256 * 1024;
+		if (stackCapacity < requiredStackCapacity) {
+			return "LWJGL MemoryStack is only " + (stackCapacity / 1024)
+					+ " KiB; Vulkan probing needs at least " + (requiredStackCapacity / 1024)
+					+ " KiB. It was initialized before VantaBoost could configure it";
+		}
 		try (MemoryStack stack = stackPush()) {
 			VkApplicationInfo app = VkApplicationInfo.calloc(stack).sType$Default().apiVersion(VK13.VK_API_VERSION_1_3);
 			PointerBuffer p = stack.mallocPointer(1);
