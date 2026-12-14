@@ -38,6 +38,7 @@ final class VkMeshPipeline implements AutoCloseable {
 	static final int DRAW_RECORD_BYTES = 12;
 	static final int REGION_RECORD_BYTES = 40;
 	static final int REGION_GROUP_RECORD_BYTES = 16;
+	static final int MAX_DRAWS_PER_REGION = 256;
 
 	static int taskGroupCount(int drawCount) {
 		return (drawCount + TASK_GROUP_SIZE - 1) / TASK_GROUP_SIZE;
