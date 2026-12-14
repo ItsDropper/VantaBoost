@@ -76,6 +76,7 @@ class VkMeshShaderSourceTest {
         String normalized = VkMeshPipeline.fragmentShaderSource(fragment,
                 "layout(std140) uniform VeloTerrain { vec4 fogColor; };");
         assertTrue(normalized.startsWith("#version 460\n"));
+        assertTrue(!normalized.contains("\\n#define sampler"), "GLSL header must contain a real line break");
         assertEquals(1, normalized.split("#version", -1).length - 1);
         assertTrue(normalized.contains("layout(location = 0) in vec4 v_Color;"));
         assertTrue(normalized.contains("layout(location = 4) flat in uint v_Material;"));
