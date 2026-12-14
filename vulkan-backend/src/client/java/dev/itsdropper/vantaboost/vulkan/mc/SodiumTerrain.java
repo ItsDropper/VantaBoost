@@ -889,7 +889,6 @@ public final class SodiumTerrain {
 		long elementPointers = batch.pElementPointer;
 		long baseVertices = batch.pBaseVertex;
 		if (!shadowPass && packOverride == null && terrain.drawPack == null && extra == null
-				&& false /* keep indexed terrain active until mesh output passes client validation */
 				&& VantaBoostSettings.gpuMeshPath() && device.core.meshShader && device.core.taskShader
 				&& device.core.bufferDeviceAddress && vertexAddress != 0 && indexAddress != 0 && chunkAddress != 0
 				&& terrain.vertexStride == 20 && terrain.projectionSet && terrain.modelViewSet
