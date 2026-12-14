@@ -2,6 +2,7 @@ package dev.itsdropper.vantaboost.vulkan;
 
 import net.fabricmc.api.ClientModInitializer;
 import dev.itsdropper.vantaboost.vulkan.mc.VantaBoostSettings;
+import org.lwjgl.system.Configuration;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -9,8 +10,16 @@ import org.slf4j.LoggerFactory;
 public final class VulkanBackendClient implements ClientModInitializer {
     private static final Logger LOGGER = LoggerFactory.getLogger("vantaboost-vulkan");
 
+    static {
+        // VkInstance eagerly enumerates every device extension on MemoryStack.
+        // NVIDIA's extension list can exceed LWJGL's 64 KiB default.
+        Configuration.STACK_SIZE.set(Math.max(Configuration.STACK_SIZE.get(64), 256));
+    }
+
     @Override
     public void onInitializeClient() {
+        LOGGER.info("LWJGL MemoryStack configured for {} KiB",
+                Configuration.STACK_SIZE.get(64));
         VantaBoostSettings.load();
         try {
             VulkanBackendPreflight.installIntoInstanceFolder();
