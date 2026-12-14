@@ -7,6 +7,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import java.nio.ByteBuffer;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Properties;
 
 import dev.itsdropper.vantaboost.vulkan.core.ShaderCompiler;
 import org.junit.jupiter.api.Test;
@@ -15,6 +16,21 @@ import org.lwjgl.system.MemoryUtil;
 import static org.lwjgl.vulkan.VK13.VK_PIPELINE_STAGE_2_ALL_GRAPHICS_BIT;
 import static org.lwjgl.vulkan.VK13.VK_PIPELINE_STAGE_2_ALL_TRANSFER_BIT;
 class VkMeshShaderSourceTest {
+
+    @Test
+    void experimentalMeshTerrainRequiresNewExplicitOptIn() {
+        Properties legacyForcedConfig = new Properties();
+        legacyForcedConfig.setProperty("gpuMeshPath", "true");
+        assertTrue(!VantaBoostSettings.readGpuMeshPath(legacyForcedConfig),
+                "legacy forced-enable config must not reactivate the unvalidated mesh path");
+
+        Properties optedInConfig = new Properties();
+        optedInConfig.setProperty("gpuMeshPathExperimental", "true");
+        assertTrue(VantaBoostSettings.readGpuMeshPath(optedInConfig));
+
+        assertTrue(!VantaBoostSettings.readGpuMeshPath(new Properties()),
+                "the known-good indexed terrain path must remain the default");
+    }
 
 
     @Test
