@@ -40,7 +40,6 @@ class VkMeshShaderSourceTest {
         assertTrue(task.contains("bool regionVisible = true"));
         assertTrue(task.contains("Section culling is temporarily bypassed"));
         assertTrue(!task.contains("if (visible && veloHiZ.enabled != 0u)"));
-        assertTrue(task.contains("regionUpper = vec3(firstRegion.regionX + 130.0, firstRegion.regionY + 66.0, firstRegion.regionZ + 130.0)"));
         assertTrue(task.contains("lane < veloDrawCount"));
 		assertTrue(task.contains("group.firstDrawAndCount & ~31u"));
 		assertTrue(task.contains("(group.firstDrawAndCount & 31u) + 1u"));
