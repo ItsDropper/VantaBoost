@@ -1,6 +1,7 @@
 package dev.itsdropper.vantaboost.vulkan.mc;
 
 import java.io.IOException;
+import java.io.InputStream;
 import java.io.OutputStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -13,16 +14,30 @@ import org.slf4j.LoggerFactory;
 /** Runtime switches exposed through Vanta Client and persisted in config/vantaboost.properties. */
 public final class VantaBoostSettings {
     private static final Path FILE = FabricLoader.getInstance().getConfigDir().resolve("vantaboost.properties");
-    // Prefer GPU-driven task/mesh terrain; capability and dispatch-limit checks retain indexed fallback.
-    private static volatile boolean gpuMeshPath = true;
+    private static final String GPU_MESH_PATH_PROPERTY = "gpuMeshPathExperimental";
+    // The indexed renderer is the known-good path. Mesh shaders remain an explicit experiment
+    // until the prior VK_ERROR_DEVICE_LOST / missing-terrain regression is verified on hardware.
+    private static volatile boolean gpuMeshPath = false;
 
     private VantaBoostSettings() {}
 
     /** Called once during the backend's normal client initialization, not from the API descriptor factory. */
     public static void load() {
-        // Temporary diagnostic override: persisted false values must not silently disable
-        // the mesh renderer while its terrain visibility regression is being isolated.
-        setGpuMeshPath(true);
+        Properties properties = new Properties();
+        if (Files.isRegularFile(FILE)) {
+            try (InputStream input = Files.newInputStream(FILE)) {
+                properties.load(input);
+            } catch (IOException error) {
+                LoggerFactory.getLogger("vantaboost-vulkan").warn("Could not load VantaBoost settings", error);
+            }
+        }
+        // Deliberately ignore the legacy gpuMeshPath key: previous diagnostic builds forcibly
+        // persisted true, which would otherwise keep broken experimental rendering enabled.
+        gpuMeshPath = readGpuMeshPath(properties);
+    }
+
+    static boolean readGpuMeshPath(Properties properties) {
+        return Boolean.parseBoolean(properties.getProperty(GPU_MESH_PATH_PROPERTY, "false"));
     }
 
     public static boolean gpuMeshPath() {
@@ -32,7 +47,7 @@ public final class VantaBoostSettings {
     public static void setGpuMeshPath(boolean enabled) {
         gpuMeshPath = enabled;
         Properties properties = new Properties();
-        properties.setProperty("gpuMeshPath", Boolean.toString(enabled));
+        properties.setProperty(GPU_MESH_PATH_PROPERTY, Boolean.toString(enabled));
         Path temporary = FILE.resolveSibling(FILE.getFileName() + ".tmp");
         try {
             Files.createDirectories(FILE.getParent());
