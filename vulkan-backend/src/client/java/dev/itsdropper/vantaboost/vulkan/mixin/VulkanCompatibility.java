@@ -18,7 +18,10 @@ final class VulkanCompatibility {
     }
 
     static boolean isSupportedSodiumVersion(String sodiumVersion) {
+        // Fabric metadata exposes the game suffix as a build qualifier:
+        // 0.8.12+mc1.21.11. Accept only the exact stable ABI we compile against.
         return SUPPORTED_SODIUM_VERSION.equals(sodiumVersion)
-                || "0.8.12".equals(sodiumVersion);
+                || "0.8.12".equals(sodiumVersion)
+                || "0.8.12+mc1.21.11".equals(sodiumVersion);
     }
 }
