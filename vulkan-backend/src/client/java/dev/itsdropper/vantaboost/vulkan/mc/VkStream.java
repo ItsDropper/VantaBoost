@@ -295,7 +295,7 @@ final class VkStream {
 						statMeshRegions / 2000.0, statMeshDrawRecords / 2000.0, statMeshTaskGroups / 2000.0,
 						statPersistentDrawHits, statPersistentDrawUpdates);
 			org.slf4j.LoggerFactory.getLogger("vantaboost-vulkan").info(
-						"Sodium buffer traffic per frame: {} KB upload, {} KB copy across {} copies, {} KB new arena storage across {} allocations",
+						"Sodium buffer traffic per frame: {} KB upload, {} KB copy across {} copies, {} KB new arena storage across {} allocations, {} allocation reuses",
 						statSodiumUploadBytes / 2000.0 / 1024.0, statBufferCopyBytes / 2000.0 / 1024.0,
 						statBufferCopies, statBufferAllocationBytes / 2000.0 / 1024.0, statBufferAllocations);
 			org.slf4j.LoggerFactory.getLogger("vantaboost-vulkan").info("live: {}, {} deferred, {} + {} ring blocks, {}",
@@ -311,7 +311,7 @@ final class VkStream {
 			statMeshRegions = statMeshDrawRecords = statMeshTaskGroups = 0;
 			statPersistentDrawHits = statPersistentDrawUpdates = 0;
 			statSodiumUploadBytes = statBufferCopyBytes = statBufferAllocationBytes = 0;
-			statBufferAllocations = statBufferCopies = 0;
+			statBufferAllocations = statBufferCopies = statBufferReuses = 0;
 		}
 	}
 
