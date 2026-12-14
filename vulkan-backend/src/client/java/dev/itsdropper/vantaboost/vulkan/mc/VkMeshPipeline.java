@@ -193,7 +193,8 @@ final class VkMeshPipeline implements AutoCloseable {
 					uint64_t indexEnd = uint64_t(command.firstIndex) + uint64_t(command.indexCount);
 					visible = command.indexCount >= 6u && (command.indexCount % 6u) == 0u
 							&& region.vertexAddress != 0ul && region.indexAddress != 0ul && region.chunkAddress != 0ul
-							&& region.vertexSize >= 20ul && region.indexSize >= 4ul && region.chunkSize > 0ul
+							&& region.vertexSize >= 20ul && region.indexSize >= 4ul && region.chunkSize >= 1024ul
+							&& (region.chunkAddress & 15ul) == 0ul
 							&& (region.vertexAddress & 3ul) == 0ul && (region.indexAddress & 3ul) == 0ul
 							&& indexEnd <= region.indexSize / 4ul;
 				}
@@ -323,7 +324,8 @@ final class VkMeshPipeline implements AutoCloseable {
 				DrawCommand draw = drawCommands[drawIndex];
 				RegionCommand drawRegion = regionCommands[veloPayload.regionIndex];
 				uint firstIndex = segment * 252u;
-				if (firstIndex >= draw.indexCount || drawRegion.vertexAddress == 0ul || drawRegion.indexAddress == 0ul || drawRegion.chunkAddress == 0ul) {
+				if (firstIndex >= draw.indexCount || drawRegion.vertexAddress == 0ul || drawRegion.indexAddress == 0ul
+						|| drawRegion.chunkAddress == 0ul || drawRegion.chunkSize < 1024ul || (drawRegion.chunkAddress & 15ul) != 0ul) {
 					SetMeshOutputsEXT(0u, 0u);
 					return;
 				}
