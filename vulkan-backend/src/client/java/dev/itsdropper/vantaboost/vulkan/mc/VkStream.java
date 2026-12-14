@@ -497,7 +497,7 @@ final class VkStream {
 		return gpu.allocate(size);
 	}
 
-	private static boolean canReuseOversized(long capacity, long required, long blockSerial, long completedSerial) {
+	static boolean canReuseOversized(long capacity, long required, long blockSerial, long completedSerial) {
 		return capacity >= required && blockSerial <= completedSerial;
 	}
 
