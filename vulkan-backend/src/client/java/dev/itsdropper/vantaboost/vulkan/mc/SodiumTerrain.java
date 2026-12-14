@@ -441,15 +441,14 @@ public final class SodiumTerrain {
 	private int persistentDrawSlot(TerrainRegionRegistry.Entry entry, int count,
 			long elementCounts, long elementPointers, long baseVertices, int indexShift) {
 		if (count <= 0 || count > VkMeshPipeline.MAX_DRAWS_PER_REGION) return -1;
-		long oldAddress = entry.drawSlot < 0 || drawTable == null ? 0
-				: drawTable.mapped() + (long) entry.drawSlot * VkMeshPipeline.MAX_DRAWS_PER_REGION * VkMeshPipeline.DRAW_RECORD_BYTES;
-		boolean unchanged = oldAddress != 0 && entry.drawCount == count;
+		int[] cached = entry.drawRecords;
+		boolean unchanged = cached != null && entry.drawCount == count;
 		if (unchanged) {
-			long at = oldAddress;
-			for (int i = 0; i < count; i++, at += VkMeshPipeline.DRAW_RECORD_BYTES) {
-				if (MemoryUtil.memGetInt(at) != MemoryUtil.memGetInt(elementCounts + (long) i * 4)
-						|| MemoryUtil.memGetInt(at + 4) != (int) (MemoryUtil.memGetAddress(elementPointers + (long) i * 8) >>> indexShift)
-						|| MemoryUtil.memGetInt(at + 8) != MemoryUtil.memGetInt(baseVertices + (long) i * 4)) {
+			for (int i = 0; i < count; i++) {
+				int at = i * 3;
+				if (cached[at] != MemoryUtil.memGetInt(elementCounts + (long) i * 4)
+						|| cached[at + 1] != (int) (MemoryUtil.memGetAddress(elementPointers + (long) i * 8) >>> indexShift)
+						|| cached[at + 2] != MemoryUtil.memGetInt(baseVertices + (long) i * 4)) {
 					unchanged = false;
 					break;
 				}
@@ -461,13 +460,24 @@ public final class SodiumTerrain {
 		if (!ensureDrawTableCapacity(slot + 1)) return -1;
 		if (freeDrawSlots.isEmpty()) nextDrawSlot++;
 		else freeDrawSlots.removeFirst();
+
+		int[] records = cached == null || cached.length < count * 3 ? new int[count * 3] : cached;
 		long at = drawTable.mapped() + (long) slot * VkMeshPipeline.MAX_DRAWS_PER_REGION * VkMeshPipeline.DRAW_RECORD_BYTES;
-		for (int i = 0; i < count; i++, at += VkMeshPipeline.DRAW_RECORD_BYTES) {
-			MemoryUtil.memPutInt(at, MemoryUtil.memGetInt(elementCounts + (long) i * 4));
-			MemoryUtil.memPutInt(at + 4, (int) (MemoryUtil.memGetAddress(elementPointers + (long) i * 8) >>> indexShift));
-			MemoryUtil.memPutInt(at + 8, MemoryUtil.memGetInt(baseVertices + (long) i * 4));
+		for (int i = 0; i < count; i++) {
+			int record = i * 3;
+			int indexCount = MemoryUtil.memGetInt(elementCounts + (long) i * 4);
+			int firstIndex = (int) (MemoryUtil.memGetAddress(elementPointers + (long) i * 8) >>> indexShift);
+			int vertexOffset = MemoryUtil.memGetInt(baseVertices + (long) i * 4);
+			records[record] = indexCount;
+			records[record + 1] = firstIndex;
+			records[record + 2] = vertexOffset;
+			MemoryUtil.memPutInt(at, indexCount);
+			MemoryUtil.memPutInt(at + 4, firstIndex);
+			MemoryUtil.memPutInt(at + 8, vertexOffset);
+			at += VkMeshPipeline.DRAW_RECORD_BYTES;
 		}
 		int previousSlot = entry.drawSlot;
+		entry.drawRecords = records;
 		entry.drawSlot = slot;
 		entry.drawCount = count;
 		if (previousSlot >= 0) device.stream.defer(() -> freeDrawSlots.addLast(previousSlot));
