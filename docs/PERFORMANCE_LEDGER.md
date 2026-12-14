@@ -914,3 +914,18 @@ A genuine in-tree Vulkan backend is not a small mixin optimization. It requires 
 - Validation plan: Unit-test size and timeline eligibility; run Gradle tests and client mixin smoke tests; stress repeated oversized uploads with Vulkan validation and confirm no host/GPU lifetime errors. Compare allocation counts and CPU time with stats enabled.
 - Benchmark results: None yet.
 - Rollback condition: Revert if Vulkan validation reports use-after-free or memory hazards, pool growth is unbounded, allocation count does not improve for recurring large uploads, or repeated frame-time measurements regress.
+
+
+### [VB-90-P16] Normal-launch activation for conservative occlusion optimizations
+
+- Status: Implemented — CI launch validation pending; in-game visual and performance validation still required
+- Target Minecraft version: 1.21.11
+- Subsystem: Entity and block-entity visibility mixin registration
+- Relevant source paths: `src/client/java/dev/itsdropper/vantaboost/mixin/VantaBoostMixinPlugin.java`, `src/main/java/dev/itsdropper/vantaboost/optimization/occlusion/OcclusionFeaturePolicy.java`
+- Root cause: Both conservative occlusion implementations were present in the artifact but the mixin plugin left them unapplied unless users manually supplied `-Dvantaboost.enableEntityOcclusion=true` and/or `-Dvantaboost.enableBlockEntityOcclusion=true`. This made a normal launch silently omit those optimizations.
+- Mechanism: The shared policy now defaults both features on and retains independent force-disable properties. Existing explicit-enable properties remain harmless for compatibility. Particle profiling and CI-only smoke instrumentation remain opt-in and are not enabled as a side effect.
+- Expected effect: Normal supported launches now register the entity and block-entity culling mixins without feature-enabling JVM arguments. This changes activation, not the underlying culling algorithm; no FPS gain is claimed.
+- Correctness constraints: Existing renderer/mod compatibility gates and conservative fail-open behavior remain authoritative. Force-disable properties must prevent the relevant mixins from applying. Unknown or uncertain geometry must continue to render.
+- Validation plan: Unit-test default-on, explicit-enable, and force-disable policy; run client smoke tests for normal default-on, combined, entity-only, block-entity-only, and forced-off configurations. Follow with in-game visual regression testing across vanilla, Iris-without-pack, Iris-with-pack, Canvas/Entity Culling, and VulkanMod paths before treating either feature as performance-accepted.
+- Benchmark results: None. This change does not establish a performance improvement.
+- Rollback condition: Revert default activation if any supported renderer/mod combination hides visible entities or block entities, produces a mixin startup failure, or regresses frame-time distributions.
