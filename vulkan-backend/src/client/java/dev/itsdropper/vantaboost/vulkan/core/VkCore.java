@@ -66,6 +66,8 @@ public final class VkCore implements AutoCloseable {
 	public final boolean taskShader;
 	/** Maximum legal one-dimensional task-shader dispatch, queried from VK_EXT_mesh_shader. */
 	public final int maxTaskWorkGroupDispatch;
+	/** Maximum legal one-dimensional mesh-shader dispatch emitted by one task workgroup. */
+	public final int maxMeshWorkGroupDispatch;
 	/** Buffer device addresses enable a single GPU draw table to reference resident Sodium allocations. */
 	public final boolean bufferDeviceAddress;
 	public final VkPhysicalDeviceLimits limits;
@@ -195,6 +197,7 @@ public final class VkCore implements AutoCloseable {
 			meshShader = meshSupported != null && meshSupported.meshShader();
 			taskShader = meshShader && meshSupported.taskShader();
 			int taskDispatchLimit = 1;
+			int meshDispatchLimit = 1;
 			if (taskShader) {
 				VkPhysicalDeviceMeshShaderPropertiesEXT meshProperties =
 						VkPhysicalDeviceMeshShaderPropertiesEXT.calloc(stack).sType$Default();
@@ -203,11 +206,14 @@ public final class VkCore implements AutoCloseable {
 				vkGetPhysicalDeviceProperties2(physicalDevice, properties2);
 				taskDispatchLimit = Math.min(meshProperties.maxTaskWorkGroupCount(0),
 						meshProperties.maxTaskWorkGroupTotalCount());
-				if (taskDispatchLimit <= 0) {
+				meshDispatchLimit = Math.min(meshProperties.maxMeshWorkGroupCount(0),
+						meshProperties.maxMeshWorkGroupTotalCount());
+				if (taskDispatchLimit <= 0 || meshDispatchLimit <= 0) {
 					throw new IllegalStateException("Vulkan reported an invalid task-shader dispatch limit");
 				}
 			}
 			maxTaskWorkGroupDispatch = taskDispatchLimit;
+			maxMeshWorkGroupDispatch = meshDispatchLimit;
 			VkPhysicalDeviceMeshShaderFeaturesEXT meshEnabled = null;
 			if (meshShader) {
 				meshEnabled = VkPhysicalDeviceMeshShaderFeaturesEXT.calloc(stack).sType$Default()
