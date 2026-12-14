@@ -37,6 +37,10 @@ class VkMeshShaderSourceTest {
         assertTrue(task.contains("regionGroups[gl_WorkGroupID.x]"));
         assertTrue(task.contains("veloPayload.regionIndex = veloRegionIndex"));
         assertTrue(task.contains("veloRegionVisible"));
+        assertTrue(task.contains("regionVisible = false"));
+        assertTrue(task.contains("visible = false"));
+        assertTrue(task.contains("if (visible && veloHiZ.enabled != 0u)"));
+        assertTrue(!task.contains("if (false && visible"));
         assertTrue(task.contains("regionUpper = vec3(firstRegion.regionX + 130.0, firstRegion.regionY + 66.0, firstRegion.regionZ + 130.0)"));
         assertTrue(task.contains("lane < veloDrawCount"));
 		assertTrue(task.contains("group.firstDrawAndCount & ~31u"));
@@ -188,11 +192,11 @@ class VkMeshShaderSourceTest {
                 """;
         String meshSource = VkMeshPipeline.meshShaderSource(vertex, block);
         assertTrue(meshSource.contains("meshGroupOffsets[middle] <= taskIndex"));
-        assertTrue(meshSource.contains("veloOccurrenceMap[i] = slot;"));
-        assertTrue(meshSource.contains("veloOccurrenceMap[i] = veloHashValues[veloOccurrenceMap[i]];"));
-        assertTrue(!meshSource.contains("veloSourceVertices"));
-        assertTrue(!meshSource.contains("uint key = veloHashKeys[slot]"));
-        assertTrue(meshSource.contains("veloOccurrenceMap[primitive * 3u]"));
+        assertTrue(meshSource.contains("SetMeshOutputsEXT(vertexCount, primitiveCount)"));
+        assertTrue(meshSource.contains("processVertex(vertexIndex, i, draw, drawRegion, vertices, chunkData)"));
+        assertTrue(meshSource.contains("gl_PrimitiveTriangleIndicesEXT[primitive] = uvec3(first, first + 1u, first + 2u)"));
+        assertTrue(!meshSource.contains("veloHashKeys"));
+        assertTrue(!meshSource.contains("veloOccurrenceMap"));
         try (ShaderCompiler compiler = new ShaderCompiler()) {
             ByteBuffer task = compiler.compileTask(VkMeshPipeline.taskShaderSource(), "vantaboost-terrain-task");
             ByteBuffer mesh = compiler.compileMesh(meshSource, "vantaboost-terrain-mesh");
