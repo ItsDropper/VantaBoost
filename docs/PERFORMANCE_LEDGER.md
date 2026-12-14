@@ -1,3 +1,16 @@
+### [VB-90-P17] Restore indexed terrain as safe default after mesh-path hardware regression
+
+- Status: Implemented — automated validation pending; target-GPU mesh-path diagnosis remains open
+- Target Minecraft version: 1.21.11 with Sodium 0.8.12
+- Subsystem: Vulkan terrain renderer selection and configuration migration
+- Relevant source paths: `VantaBoostSettings.java`, `SodiumTerrain.java`, and `VkMeshPipeline.java`
+- Root cause: A previous diagnostic change unconditionally forced the experimental task/mesh renderer on and persisted that choice. This overrode the indexed-renderer safety default even though the repository history records `VK_ERROR_DEVICE_LOST` on real hardware and no completed target-GPU validation.
+- Mechanism: Restore indexed terrain as the default. Read the experimental opt-in from a new `gpuMeshPathExperimental` property, deliberately ignoring the legacy `gpuMeshPath` key written by the forced-enable diagnostic build. Explicit opt-in remains available through `setGpuMeshPath`.
+- Correctness constraints: The normal launch must use the indexed renderer unless the experimental key is explicitly true. Old forced-enable configs must not reactivate the experimental path. Do not claim the task/mesh shader itself is fixed.
+- Validation plan: Unit-test default-off, legacy-key rejection, and explicit opt-in; run Gradle and client smoke tests; then validate the mesh path separately on target hardware with Vulkan validation and terrain visibility checks.
+- Benchmark results: None. This change restores the known-good rendering route; it does not claim an FPS improvement.
+- Rollback condition: Reconsider the default only after mesh terrain passes target-GPU visual, stability, and frame-time validation.
+
 ### [VB-90-P15] Same-frame conservative hierarchical Z occlusion for later opaque terrain passes
 
 - Status: Implemented — Gradle, shader-compilation, and client smoke-test validation pending; target-GPU validation required
