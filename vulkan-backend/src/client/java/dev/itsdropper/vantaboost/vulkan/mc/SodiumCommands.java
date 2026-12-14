@@ -100,6 +100,7 @@ final class SodiumCommands implements CommandList {
 	private final DrawList draws = new DrawList();
 	private final VkBufferArena arena;
 	private GlTessellation tessellating;
+	private boolean deviceClosed;
 
 	SodiumCommands(VkGpuDevice device) {
 		this.device = device;
@@ -149,6 +150,7 @@ final class SodiumCommands implements CommandList {
 	}
 
 	private void allocate(Storage storage, long size) {
+		if (deviceClosed) throw new IllegalStateException("Sodium Vulkan device is closed");
 		release(storage);
 		storage.allocation = arena.allocate(size);
 		stream.recordBufferAllocation(size);
@@ -363,11 +365,19 @@ final class SodiumCommands implements CommandList {
 	public void flush() {
 	}
 
+	/** CommandList.close() is a per-list boundary in Sodium, not the lifetime of its RenderDevice. */
 	@Override
 	public void close() {
-		for (Storage storage : storages.values()) release(storage);
+		tessellating = null;
+	}
+
+	/** Called only when the owning Vulkan GpuDevice is destroyed, after the GPU has gone idle. */
+	void closeDevice() {
+		if (deviceClosed) return;
+		deviceClosed = true;
+		mappings.clear();
 		storages.clear();
-		stream.defer(arena::close);
+		arena.close();
 	}
 
 	@Override
