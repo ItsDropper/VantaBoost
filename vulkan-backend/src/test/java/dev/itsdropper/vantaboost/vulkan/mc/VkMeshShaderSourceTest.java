@@ -53,6 +53,13 @@ class VkMeshShaderSourceTest {
     }
 
     @Test
+    void oversizedUploadBlocksAreReusedOnlyAfterCompletionAndWhenLargeEnough() {
+        assertTrue(VkStream.canReuseOversized(8L << 20, 6L << 20, 4, 4));
+        assertTrue(!VkStream.canReuseOversized(8L << 20, 6L << 20, 5, 4));
+        assertTrue(!VkStream.canReuseOversized(4L << 20, 6L << 20, 4, 4));
+    }
+
+    @Test
     void regionDrawsExpandIntoOnlyRequiredTaskGroups() {
         assertEquals(0, VkMeshPipeline.taskGroupCount(0));
         assertEquals(1, VkMeshPipeline.taskGroupCount(1));
