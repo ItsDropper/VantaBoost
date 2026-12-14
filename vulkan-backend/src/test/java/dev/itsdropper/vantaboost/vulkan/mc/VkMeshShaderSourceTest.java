@@ -34,7 +34,7 @@ class VkMeshShaderSourceTest {
         assertTrue(task.contains("binding = 6, std430) readonly buffer DrawData"));
         assertTrue(task.contains("binding = 7, std430) readonly buffer RegionData"));
         assertTrue(task.contains("binding = 8, std430) readonly buffer RegionGroupData"));
-        assertTrue(task.contains("regionGroups[gl_WorkGroupID.x]"));
+        assertTrue(task.contains("regionGroups[gl_WorkGroupID.x + veloPush.taskGroupBase]"));
         assertTrue(task.contains("veloPayload.regionIndex = veloRegionIndex"));
         assertTrue(task.contains("veloRegionVisible"));
         assertTrue(task.contains("regionVisible = false"));
@@ -52,6 +52,8 @@ class VkMeshShaderSourceTest {
         assertTrue(task.contains("float nearestDepth = clipMin.z / clipMax.w"));
         assertTrue(!task.contains("for (uint corner = 0u; corner < 8u; corner++)"));
         assertTrue(task.contains("binding = 10"));
+        assertTrue(task.contains("uint taskGroupBase"));
+        assertTrue(VkMeshPipeline.PUSH_BYTES == 104);
         assertTrue(task.contains("EmitMeshTasksEXT(veloPayload.meshGroupOffsets[veloVisibleCount], 1u, 1u)"));
         assertTrue(!task.contains("veloVisibleCount * veloMaxMeshGroups"));
 
