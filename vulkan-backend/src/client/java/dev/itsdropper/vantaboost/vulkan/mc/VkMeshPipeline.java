@@ -240,6 +240,7 @@ final class VkMeshPipeline implements AutoCloseable {
 			shared uint veloHashKeys[512];
 			shared uint veloHashValues[512];
 			shared uint veloUniqueVertices[252];
+			shared uint veloSourceVertices[252];
 			shared uint veloOccurrenceMap[252];
 			shared uint veloUniqueCount;
 			#define u_RegionOffset vec3(drawRegion.regionX, drawRegion.regionY, drawRegion.regionZ)
@@ -280,6 +281,7 @@ final class VkMeshPipeline implements AutoCloseable {
 				for (uint i = gl_LocalInvocationIndex; i < vertexCount; i += gl_WorkGroupSize.x) {
 					uint index = indices.indexWords[draw.firstIndex + firstIndex + i];
 					uint vertexIndex = uint(int(index) + draw.vertexOffset);
+					veloSourceVertices[i] = vertexIndex;
 					uint hash = (vertexIndex * 2654435761u) & 511u;
 					for (uint probe = 0u; probe < 512u; probe++) {
 						uint slot = (hash + probe) & 511u;
@@ -302,8 +304,7 @@ final class VkMeshPipeline implements AutoCloseable {
 				barrier();
 
 				for (uint i = gl_LocalInvocationIndex; i < vertexCount; i += gl_WorkGroupSize.x) {
-					uint index = indices.indexWords[draw.firstIndex + firstIndex + i];
-					uint vertexIndex = uint(int(index) + draw.vertexOffset);
+					uint vertexIndex = veloSourceVertices[i];
 					uint hash = (vertexIndex * 2654435761u) & 511u;
 					for (uint probe = 0u; probe < 512u; probe++) {
 						uint slot = (hash + probe) & 511u;
