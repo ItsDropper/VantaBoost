@@ -33,11 +33,11 @@ import static org.lwjgl.vulkan.VK13.*;
  */
 final class VkMeshPipeline implements AutoCloseable {
 
-	private static final int PUSH_BYTES = 96;
+	private static final int PUSH_BYTES = 100;
 	static final int TASK_GROUP_SIZE = 32;
 	static final int DRAW_RECORD_BYTES = 12;
 	static final int REGION_RECORD_BYTES = 40;
-	static final int REGION_GROUP_RECORD_BYTES = 16;
+	static final int REGION_GROUP_RECORD_BYTES = 8;
 	static final int MAX_DRAWS_PER_REGION = 256;
 
 	static int taskGroupCount(int drawCount) {
@@ -74,13 +74,13 @@ final class VkMeshPipeline implements AutoCloseable {
 				float regionZ;
 				uint reserved;
 			};
-			struct RegionGroupCommand { uint regionIndex; int currentTime; uint firstDraw; uint drawCount; };
+			struct RegionGroupCommand { uint regionIndex; uint firstDrawAndCount; };
 			layout(set = 0, binding = 6, std430) readonly buffer DrawData { DrawCommand drawCommands[]; };
 			layout(set = 0, binding = 7, std430) readonly buffer RegionData { RegionCommand regionCommands[]; };
 			layout(set = 0, binding = 8, std430) readonly buffer RegionGroupData { RegionGroupCommand regionGroups[]; };
 			layout(buffer_reference, std430, buffer_reference_align = 4) readonly buffer VertexData { uint vertexWords[]; };
 			layout(buffer_reference, std430, buffer_reference_align = 4) readonly buffer IndexData { uint indexWords[]; };
-			layout(push_constant) uniform VeloPush { vec4 cullPlanes[6]; };
+			layout(push_constant) uniform VeloPush { vec4 cullPlanes[6]; int currentTime; } veloPush;
 			struct VeloTaskPayload {
 				uint drawIndices[32];
 				uint meshGroupOffsets[33];
@@ -102,16 +102,16 @@ final class VkMeshPipeline implements AutoCloseable {
 					veloVisibleCount = 0u;
 					RegionGroupCommand group = regionGroups[gl_WorkGroupID.x];
 					veloRegionIndex = group.regionIndex;
-					veloFirstDraw = group.firstDraw;
-					veloDrawCount = group.drawCount;
-					veloCurrentTime = group.currentTime;
+					veloFirstDraw = group.firstDrawAndCount & ~31u;
+					veloDrawCount = (group.firstDrawAndCount & 31u) + 1u;
+					veloCurrentTime = veloPush.currentTime;
 					RegionCommand firstRegion = regionCommands[veloRegionIndex];
 					vec3 regionLower = vec3(firstRegion.regionX, firstRegion.regionY, firstRegion.regionZ) - vec3(2.0);
 					vec3 regionUpper = vec3(firstRegion.regionX + 130.0, firstRegion.regionY + 66.0, firstRegion.regionZ + 130.0);
 					bool regionVisible = true;
 					for (int i = 0; i < 6; i++) {
 						vec3 positive = mix(regionLower, regionUpper, greaterThanEqual(cullPlanes[i].xyz, vec3(0.0)));
-						if (dot(cullPlanes[i].xyz, positive) + cullPlanes[i].w < 0.0) {
+						if (dot(veloPush.cullPlanes[i].xyz, positive) + veloPush.cullPlanes[i].w < 0.0) {
 							regionVisible = false;
 							break;
 						}
@@ -177,7 +177,7 @@ final class VkMeshPipeline implements AutoCloseable {
 		if (chunk == null) return null;
 		String meshBlock = block.replace(
 				"layout(push_constant) uniform VeloPush { vec3 u_RegionOffset; int u_CurrentTime; };",
-				"layout(push_constant) uniform VeloPush { vec4 cullPlanes[6]; };");
+				"layout(push_constant) uniform VeloPush { vec4 cullPlanes[6]; int currentTime; } veloPush;");
 		String source = declare(chunk.source(), meshBlock)
 				.replaceFirst("(?m)^#version[^\\r\\n]*\\R?", "")
 				.replace("in uvec2 a_Position;", "uvec2 a_Position;")
@@ -515,7 +515,7 @@ final class VkMeshPipeline implements AutoCloseable {
 			long drawBuffer, long drawOffset, long drawRange,
 			long regionBuffer, long regionOffset, long regionRange,
 			long regionGroupBuffer, long regionGroupOffset, long regionGroupRange,
-			Matrix4fc projection, Matrix4fc modelView, int taskGroupCount) {
+			Matrix4fc projection, Matrix4fc modelView, int currentTime, int taskGroupCount) {
 		try (MemoryStack stack = stackPush()) {
 			VkDescriptorBufferInfo.Buffer globals = VkDescriptorBufferInfo.calloc(1, stack);
 			globals.get(0).buffer(globalsBuffer).offset(globalsOffset).range(globalsRange);
@@ -547,6 +547,7 @@ final class VkMeshPipeline implements AutoCloseable {
 			plane(push, 3, clip.m03() - clip.m01(), clip.m13() - clip.m11(), clip.m23() - clip.m21(), clip.m33() - clip.m31());
 			plane(push, 4, clip.m02(), clip.m12(), clip.m22(), clip.m32());
 			plane(push, 5, clip.m03() - clip.m02(), clip.m13() - clip.m12(), clip.m23() - clip.m22(), clip.m33() - clip.m32());
+			push.putInt(96, currentTime);
 			vkCmdPushConstants(commands, layout, VK_SHADER_STAGE_TASK_BIT_EXT | VK_SHADER_STAGE_MESH_BIT_EXT, 0, push);
 		}
 		vkCmdBindPipeline(commands, VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline);
