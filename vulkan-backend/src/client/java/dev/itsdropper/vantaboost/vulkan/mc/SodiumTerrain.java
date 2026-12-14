@@ -420,7 +420,7 @@ public final class SodiumTerrain {
 		long maxSlots = maxStorage / slotBytes;
 		if (slotsRequired > maxSlots) return false;
 		if (slotsRequired <= drawTableCapacity) return true;
-		int capacity = Math.max(64, drawTableCapacity);
+		int capacity = drawTableCapacity == 0 ? (int) Math.min(64L, maxSlots) : drawTableCapacity;
 		while (capacity < slotsRequired && (long) capacity * 2 <= maxSlots) capacity <<= 1;
 		if (capacity < slotsRequired) capacity = slotsRequired;
 		long bytes = (long) capacity * slotBytes;
