@@ -580,6 +580,8 @@ final class VkMeshPipeline implements AutoCloseable {
 			int dispatchLimit = core.maxTaskWorkGroupDispatch;
 			for (int firstGroup = 0; firstGroup < taskGroupCount; ) {
 				int dispatchCount = Math.min(dispatchLimit, taskGroupCount - firstGroup);
+				TerrainDiagnostics.recordMeshDispatch(firstGroup, dispatchCount, taskGroupCount,
+						drawRange, regionRange, regionGroupRange);
 				push.putInt(96, firstGroup);
 				vkCmdPushConstants(commands, layout, VK_SHADER_STAGE_TASK_BIT_EXT | VK_SHADER_STAGE_MESH_BIT_EXT, 0, push);
 				vkCmdDrawMeshTasksEXT(commands, dispatchCount, 1, 1);
