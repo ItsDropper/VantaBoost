@@ -739,6 +739,20 @@ A genuine in-tree Vulkan backend is not a small mixin optimization. It requires 
 - Validation: Confirm draw slot reuse only after timeline retirement; region rebuild/removal; batch changes; table growth; max-storage fallback; and all descriptor ranges. Compare uploaded bytes and CPU terrain draw time before/after.
 - Benchmark results: None yet.
 
+
+### [VB-90-P4] Exact compact mesh-workgroup dispatch
+
+- Status: Implemented — Gradle and task/mesh SPIR-V validation pending; target-hardware comparison required
+- Subsystem: GPU task/mesh scheduling
+- Relevant source path: `vulkan-backend/src/client/java/dev/itsdropper/vantaboost/vulkan/mc/VkMeshPipeline.java`
+- Root cause: The task shader compacted visible draws but dispatched a rectangular grid sized `visibleDrawCount * maxMeshGroupsPerDraw`. When visible sections had different index counts, every draw paid for the largest draw's mesh-workgroup count, and excess mesh workgroups exited after discovering their segment was out of range.
+- Mechanism: The task shader now writes each visible draw's mesh-workgroup count into shared memory, builds a 33-entry prefix-offset table for up to 32 visible draws, and emits exactly the sum of those counts. The mesh shader binary-searches the prefix table to map each dispatched workgroup to its draw and segment. The payload is bounded and contains 32 draw indices, 33 offsets, and three scalar fields.
+- Expected effect: Removes empty mesh workgroups caused by uneven section sizes. The gain scales with variation in visible draw sizes; when all visible sections have equal sizes, dispatch count is unchanged apart from prefix-sum and mapping overhead.
+- Correctness constraints: Zero visible draws must emit zero mesh workgroups; every visible draw must have at least one group; prefix offsets must be monotonic; the final offset must equal the emitted count; the mapped segment must stay within the draw's index range; preserve triangle order and indexed fallback.
+- Validation plan: Compile task and mesh SPIR-V; run synchronization validation; test zero, one, mixed small/large, and maximum 32-draw groups; compare rendered output and GPU timestamps on dense nearby and distant terrain.
+- Benchmark results: None yet. No FPS gain is claimed until target hardware confirms it.
+- Rollback condition: Revert if shader compilation/runtime validation fails, any mesh segment is omitted/duplicated, or p95/p99 frame times regress.
+
 ### [VB-90-P3] Workgroup-local indexed vertex reuse
 
 - Status: Implemented — shader compilation and Vulkan runtime validation pending; target-hardware measurements required
