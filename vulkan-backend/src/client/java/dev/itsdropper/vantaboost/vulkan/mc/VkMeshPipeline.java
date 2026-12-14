@@ -78,6 +78,8 @@ final class VkMeshPipeline implements AutoCloseable {
 			layout(set = 0, binding = 6, std430) readonly buffer DrawData { DrawCommand drawCommands[]; };
 			layout(set = 0, binding = 7, std430) readonly buffer RegionData { RegionCommand regionCommands[]; };
 			layout(set = 0, binding = 8, std430) readonly buffer RegionGroupData { RegionGroupCommand regionGroups[]; };
+			layout(set = 0, binding = 9, std140) uniform VeloHiZData { mat4 viewProjection; vec2 viewportSize; uint mipCount; uint enabled; } veloHiZ;
+			layout(set = 0, binding = 10) uniform sampler2D veloHiZTexture;
 			layout(buffer_reference, std430, buffer_reference_align = 4) readonly buffer VertexData { uint vertexWords[]; };
 			layout(buffer_reference, std430, buffer_reference_align = 4) readonly buffer IndexData { uint indexWords[]; };
 			layout(push_constant) uniform VeloPush { vec4 cullPlanes[6]; int currentTime; } veloPush;
@@ -96,6 +98,44 @@ final class VkMeshPipeline implements AutoCloseable {
 			shared uint veloFirstDraw;
 			shared uint veloDrawCount;
 			shared int veloCurrentTime;
+			bool hizOccluded(vec3 lower, vec3 upper) {
+				if (veloHiZ.enabled == 0u || veloHiZ.mipCount == 0u) return false;
+				vec2 uvMin = vec2(1.0);
+				vec2 uvMax = vec2(0.0);
+				float nearestDepth = 1.0;
+				for (uint corner = 0u; corner < 8u; corner++) {
+					vec3 position = vec3(
+						(corner & 1u) != 0u ? upper.x : lower.x,
+						(corner & 2u) != 0u ? upper.y : lower.y,
+						(corner & 4u) != 0u ? upper.z : lower.z);
+					vec4 clip = veloHiZ.viewProjection * vec4(position, 1.0);
+					if (clip.w <= 0.0001 || clip.z < 0.0 || clip.z > clip.w) return false;
+					vec3 ndc = clip.xyz / clip.w;
+					vec2 uv = ndc.xy * 0.5 + 0.5;
+					if (any(lessThan(uv, vec2(0.0))) || any(greaterThan(uv, vec2(1.0)))) return false;
+					uvMin = min(uvMin, uv);
+					uvMax = max(uvMax, uv);
+					nearestDepth = min(nearestDepth, ndc.z);
+				}
+				vec2 padding = 1.0 / veloHiZ.viewportSize;
+				uvMin -= padding;
+				uvMax += padding;
+				if (any(lessThan(uvMin, vec2(0.0))) || any(greaterThan(uvMax, vec2(1.0)))) return false;
+				vec2 pixelSpan = (uvMax - uvMin) * veloHiZ.viewportSize;
+				int mip = clamp(int(ceil(log2(max(max(pixelSpan.x, pixelSpan.y), 1.0)))),
+						0, int(veloHiZ.mipCount) - 1);
+				ivec2 levelSize = textureSize(veloHiZTexture, mip);
+				ivec2 lo = clamp(ivec2(floor(uvMin * vec2(levelSize))), ivec2(0), levelSize - 1);
+				ivec2 hi = clamp(ivec2(floor(uvMax * vec2(levelSize))), ivec2(0), levelSize - 1);
+				if (any(greaterThan(hi - lo, ivec2(2)))) return false;
+				float farthestOccluder = 0.0;
+				for (int y = lo.y; y <= hi.y; y++) {
+					for (int x = lo.x; x <= hi.x; x++) {
+						farthestOccluder = max(farthestOccluder, texelFetch(veloHiZTexture, ivec2(x, y), mip).r);
+					}
+				}
+				return nearestDepth > farthestOccluder + 0.0005;
+			}
 			void main() {
 				uint lane = gl_LocalInvocationIndex;
 				if (lane == 0u) {
@@ -122,6 +162,8 @@ final class VkMeshPipeline implements AutoCloseable {
 
 				uint drawIndex = veloFirstDraw + lane;
 				bool visible = veloRegionVisible != 0u && lane < veloDrawCount;
+				vec3 sectionLower = vec3(0.0);
+				vec3 sectionUpper = vec3(0.0);
 				DrawCommand command;
 				RegionCommand region;
 				if (visible) {
@@ -136,15 +178,18 @@ final class VkMeshPipeline implements AutoCloseable {
 					uint sectionData = vertices.vertexWords[firstVertex * 5u + 4u];
 					uint section = (sectionData >> 24u) & 255u;
 					uvec3 relativeSection = (uvec3(section) >> uvec3(5u, 0u, 2u)) & uvec3(7u, 3u, 7u);
-					vec3 lower = vec3(region.regionX, region.regionY, region.regionZ) + vec3(relativeSection) * 16.0 - vec3(2.0);
-					vec3 upper = lower + vec3(20.0);
+					sectionLower = vec3(region.regionX, region.regionY, region.regionZ) + vec3(relativeSection) * 16.0 - vec3(2.0);
+					sectionUpper = sectionLower + vec3(20.0);
 					for (int i = 0; i < 6; i++) {
-						vec3 positive = mix(lower, upper, greaterThanEqual(veloPush.cullPlanes[i].xyz, vec3(0.0)));
+						vec3 positive = mix(sectionLower, sectionUpper, greaterThanEqual(veloPush.cullPlanes[i].xyz, vec3(0.0)));
 						if (dot(veloPush.cullPlanes[i].xyz, positive) + veloPush.cullPlanes[i].w < 0.0) {
 							visible = false;
 							break;
 						}
 					}
+				}
+				if (visible && veloHiZ.enabled != 0u) {
+					visible = !hizOccluded(sectionLower, sectionUpper);
 				}
 
 				if (visible) {
@@ -403,7 +448,7 @@ final class VkMeshPipeline implements AutoCloseable {
 			fragment = createModule(compiler.compile(fragmentSource, false, name + ".frag"), name + ".frag");
 			try (MemoryStack stack = stackPush()) {
 				LongBuffer handle = stack.mallocLong(1);
-				VkDescriptorSetLayoutBinding.Buffer bindings = VkDescriptorSetLayoutBinding.calloc(6, stack);
+				VkDescriptorSetLayoutBinding.Buffer bindings = VkDescriptorSetLayoutBinding.calloc(8, stack);
 				int taskMesh = VK_SHADER_STAGE_TASK_BIT_EXT | VK_SHADER_STAGE_MESH_BIT_EXT;
 				bindings.get(0).binding(0).descriptorType(VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER).descriptorCount(1)
 						.stageFlags(VK_SHADER_STAGE_MESH_BIT_EXT | VK_SHADER_STAGE_FRAGMENT_BIT);
@@ -414,6 +459,8 @@ final class VkMeshPipeline implements AutoCloseable {
 				bindings.get(3).binding(6).descriptorType(VK_DESCRIPTOR_TYPE_STORAGE_BUFFER).descriptorCount(1).stageFlags(taskMesh);
 				bindings.get(4).binding(7).descriptorType(VK_DESCRIPTOR_TYPE_STORAGE_BUFFER).descriptorCount(1).stageFlags(taskMesh);
 				bindings.get(5).binding(8).descriptorType(VK_DESCRIPTOR_TYPE_STORAGE_BUFFER).descriptorCount(1).stageFlags(VK_SHADER_STAGE_TASK_BIT_EXT);
+				bindings.get(6).binding(9).descriptorType(VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER).descriptorCount(1).stageFlags(VK_SHADER_STAGE_TASK_BIT_EXT);
+				bindings.get(7).binding(10).descriptorType(VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER).descriptorCount(1).stageFlags(VK_SHADER_STAGE_TASK_BIT_EXT);
 				VkDescriptorSetLayoutCreateInfo setInfo = VkDescriptorSetLayoutCreateInfo.calloc(stack).sType$Default()
 						.flags(VK_DESCRIPTOR_SET_LAYOUT_CREATE_PUSH_DESCRIPTOR_BIT_KHR).pBindings(bindings);
 				check(vkCreateDescriptorSetLayout(core.device, setInfo, null, handle), "terrain mesh descriptor layout");
@@ -508,6 +555,7 @@ final class VkMeshPipeline implements AutoCloseable {
 			long drawBuffer, long drawOffset, long drawRange,
 			long regionBuffer, long regionOffset, long regionRange,
 			long regionGroupBuffer, long regionGroupOffset, long regionGroupRange,
+			long hizBuffer, long hizOffset, long hizRange, long hizView, long hizSampler,
 			Matrix4fc projection, Matrix4fc modelView, int currentTime, int taskGroupCount) {
 		try (MemoryStack stack = stackPush()) {
 			VkDescriptorBufferInfo.Buffer globals = VkDescriptorBufferInfo.calloc(1, stack);
@@ -518,10 +566,14 @@ final class VkMeshPipeline implements AutoCloseable {
 			regions.get(0).buffer(regionBuffer).offset(regionOffset).range(regionRange);
 			VkDescriptorBufferInfo.Buffer regionGroups = VkDescriptorBufferInfo.calloc(1, stack);
 			regionGroups.get(0).buffer(regionGroupBuffer).offset(regionGroupOffset).range(regionGroupRange);
+			VkDescriptorBufferInfo.Buffer hizParams = VkDescriptorBufferInfo.calloc(1, stack);
+			hizParams.get(0).buffer(hizBuffer).offset(hizOffset).range(hizRange);
 			VkDescriptorImageInfo.Buffer images = VkDescriptorImageInfo.calloc(2, stack);
+			VkDescriptorImageInfo.Buffer hizImage = VkDescriptorImageInfo.calloc(1, stack);
+			hizImage.get(0).sampler(hizSampler).imageView(hizView).imageLayout(VK_IMAGE_LAYOUT_GENERAL);
 			images.get(0).sampler(blocks.sampler().handle).imageView(blocks.view().sampled).imageLayout(VK_IMAGE_LAYOUT_GENERAL);
 			images.get(1).sampler(light.sampler().handle).imageView(light.view().sampled).imageLayout(VK_IMAGE_LAYOUT_GENERAL);
-			VkWriteDescriptorSet.Buffer writes = VkWriteDescriptorSet.calloc(6, stack);
+			VkWriteDescriptorSet.Buffer writes = VkWriteDescriptorSet.calloc(8, stack);
 			writes.get(0).sType$Default().dstBinding(0).descriptorType(VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER).descriptorCount(1).pBufferInfo(globals);
 			images.position(0);
 			writes.get(1).sType$Default().dstBinding(2).descriptorType(VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER).descriptorCount(1).pImageInfo(images);
@@ -530,6 +582,8 @@ final class VkMeshPipeline implements AutoCloseable {
 			writes.get(3).sType$Default().dstBinding(6).descriptorType(VK_DESCRIPTOR_TYPE_STORAGE_BUFFER).descriptorCount(1).pBufferInfo(draws);
 			writes.get(4).sType$Default().dstBinding(7).descriptorType(VK_DESCRIPTOR_TYPE_STORAGE_BUFFER).descriptorCount(1).pBufferInfo(regions);
 			writes.get(5).sType$Default().dstBinding(8).descriptorType(VK_DESCRIPTOR_TYPE_STORAGE_BUFFER).descriptorCount(1).pBufferInfo(regionGroups);
+			writes.get(6).sType$Default().dstBinding(9).descriptorType(VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER).descriptorCount(1).pBufferInfo(hizParams);
+			writes.get(7).sType$Default().dstBinding(10).descriptorType(VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER).descriptorCount(1).pImageInfo(hizImage);
 			vkCmdPushDescriptorSetKHR(commands, VK_PIPELINE_BIND_POINT_GRAPHICS, layout, 0, writes);
 
 			clip.set(projection).mul(modelView);
