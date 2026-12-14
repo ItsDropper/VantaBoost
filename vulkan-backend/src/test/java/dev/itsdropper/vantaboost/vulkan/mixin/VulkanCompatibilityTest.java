@@ -8,11 +8,29 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 class VulkanCompatibilityTest {
     @Test
     void keepsVulkanRedirectsDisabledWhenIrisIsInstalled() {
-        assertFalse(VulkanCompatibility.isBackendAllowed(true));
+        assertFalse(VulkanCompatibility.isBackendAllowed(true, "mc1.21.11-0.8.12"));
     }
 
     @Test
-    void allowsVulkanRedirectsWhenIrisIsAbsent() {
-        assertTrue(VulkanCompatibility.isBackendAllowed(false));
+    void keepsVulkanDisabledWhenSodiumIsMissing() {
+        assertFalse(VulkanCompatibility.isBackendAllowed(false, null));
+    }
+
+    @Test
+    void keepsVulkanDisabledForUnknownSodiumVersions() {
+        assertFalse(VulkanCompatibility.isBackendAllowed(false, "mc1.21.11-0.8.11"));
+        assertFalse(VulkanCompatibility.isBackendAllowed(false, "mc1.21.11-0.8.13"));
+        assertFalse(VulkanCompatibility.isBackendAllowed(false, "mc1.21.11-0.8.120"));
+    }
+
+    @Test
+    void allowsOnlyTheCompiledAndTestedSodiumVersion() {
+        assertTrue(VulkanCompatibility.isBackendAllowed(false, "mc1.21.11-0.8.12"));
+        assertTrue(VulkanCompatibility.isBackendAllowed(false, "0.8.12"));
+    }
+
+    @Test
+    void rejectsPrereleaseVersionsUntilTheirAbiIsValidated() {
+        assertFalse(VulkanCompatibility.isBackendAllowed(false, "mc1.21.11-0.8.12-beta.1"));
     }
 }
