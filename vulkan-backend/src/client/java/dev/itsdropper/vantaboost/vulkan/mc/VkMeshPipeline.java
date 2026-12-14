@@ -122,7 +122,7 @@ final class VkMeshPipeline implements AutoCloseable {
 				uvMax += padding;
 				if (any(lessThan(uvMin, vec2(0.0))) || any(greaterThan(uvMax, vec2(1.0)))) return false;
 				vec2 pixelSpan = (uvMax - uvMin) * veloHiZ.viewportSize;
-				int mip = clamp(int(ceil(log2(max(max(pixelSpan.x, pixelSpan.y), 1.0)))),
+				int mip = clamp(int(ceil(log2(max(max(pixelSpan.x, pixelSpan.y), 2.0)))) - 1,
 						0, int(veloHiZ.mipCount) - 1);
 				ivec2 levelSize = textureSize(veloHiZTexture, mip);
 				ivec2 lo = clamp(ivec2(floor(uvMin * vec2(levelSize))), ivec2(0), levelSize - 1);
