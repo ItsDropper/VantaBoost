@@ -26,7 +26,11 @@ public final class VkMixinPlugin implements IMixinConfigPlugin {
     private boolean enabled;
 
     @Override public void onLoad(String mixinPackage) {
-        enabled = true;
+        boolean irisLoaded = FabricLoader.getInstance().isModLoaded("iris");
+        enabled = VulkanCompatibility.isBackendAllowed(irisLoaded);
+        if (!enabled) {
+            LOGGER.info("Iris detected: keeping Minecraft on OpenGL so Iris shader packs remain available; Vulkan backend redirects are disabled.");
+        }
         if (enabled && System.getProperty("org.lwjgl.system.stackSize") == null) {
             System.setProperty("org.lwjgl.system.stackSize", "512");
         }
