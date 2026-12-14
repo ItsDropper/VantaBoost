@@ -78,6 +78,7 @@ final class VkHiZ implements AutoCloseable {
     private final Matrix4f projection = new Matrix4f();
     private final Matrix4f modelView = new Matrix4f();
     private VkGpuTexture sourceTexture;
+    private int sourceBaseMip;
     private long regionGeneration;
     private boolean valid;
 
@@ -226,11 +227,19 @@ final class VkHiZ implements AutoCloseable {
             }
         }
 
+        // The next opaque pass reuses the same depth attachment. Order its depth reads/writes after this compute read.
+        imageBarrier(commands, depth.texture().image.handle(), depth.texture().aspect,
+                depth.baseMipLevel(), 1,
+                VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT, VK_ACCESS_2_SHADER_SAMPLED_READ_BIT,
+                VK_PIPELINE_STAGE_2_EARLY_FRAGMENT_TESTS_BIT | VK_PIPELINE_STAGE_2_LATE_FRAGMENT_TESTS_BIT,
+                VK_ACCESS_2_DEPTH_STENCIL_ATTACHMENT_READ_BIT | VK_ACCESS_2_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT);
+
         imageBarrier(commands, image.handle(), VK_IMAGE_ASPECT_COLOR_BIT, 0, mipCount,
                 VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT, VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT,
                 VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT, VK_ACCESS_2_SHADER_SAMPLED_READ_BIT);
 
         this.sourceTexture = depth.texture();
+        this.sourceBaseMip = depth.baseMipLevel();
         this.projection.set(projection);
         this.modelView.set(modelView);
         this.regionGeneration = regionGeneration;
@@ -288,7 +297,7 @@ final class VkHiZ implements AutoCloseable {
 
     boolean isValid(VkGpuTextureView depth, Matrix4fc currentProjection, Matrix4fc currentModelView, long generation) {
         return valid && depth != null && !depth.isClosed()
-                && depth.texture() == sourceTexture
+                && depth.texture() == sourceTexture && depth.baseMipLevel() == sourceBaseMip
                 && depth.getWidth(0) == width && depth.getHeight(0) == height
                 && regionGeneration == generation
                 && projection.equals(currentProjection) && modelView.equals(currentModelView);
