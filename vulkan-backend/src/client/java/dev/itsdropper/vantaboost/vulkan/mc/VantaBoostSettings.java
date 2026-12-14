@@ -34,9 +34,15 @@ public final class VantaBoostSettings {
                 LoggerFactory.getLogger("vantaboost-vulkan").warn("Could not load VantaBoost settings", error);
             }
         }
-        // Deliberately ignore the legacy gpuMeshPath key: previous diagnostic builds forcibly
-        // persisted true, which would otherwise keep broken experimental rendering enabled.
-        gpuMeshPath = readGpuMeshPath(properties);
+        // GPU mesh terrain is temporarily hard-disabled: it can submit thousands of task
+        // groups while producing no visible terrain on affected drivers. Keep the indexed
+        // Sodium path active until mesh output has been verified on real hardware.
+        boolean requestedMeshPath = readGpuMeshPath(properties);
+        gpuMeshPath = false;
+        if (requestedMeshPath) {
+            LoggerFactory.getLogger("vantaboost-vulkan").warn(
+                    "GPU mesh terrain is temporarily disabled because its output is not yet verified; using indexed terrain rendering");
+        }
     }
 
     static boolean readGpuMeshPath(Properties properties) {
