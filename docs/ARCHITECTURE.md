@@ -88,13 +88,13 @@ Do not create a mixin configuration just to reserve a directory. For each future
 
 `VantaBoostMixinPlugin` gates optional mixins at startup:
 
-- Entity renderer, name-tag invoker, and entity-extraction mixins are applied only when `vantaboost.enableEntityOcclusion=true` and the corresponding force-disable property is not true.
-- Block-entity dispatcher and extraction mixins follow the equivalent block-entity enable/disable properties.
+- Entity renderer, name-tag invoker, and entity-extraction mixins are applied by default; `vantaboost.disableEntityOcclusion=true` force-disables them. The legacy `vantaboost.enableEntityOcclusion` property remains accepted but is no longer required.
+- Block-entity dispatcher and extraction mixins are also applied by default; `vantaboost.disableBlockEntityOcclusion=true` force-disables them. The legacy enable property remains accepted.
 - The shared `ClientLevel` invalidation mixin is applied only when at least one occlusion feature is active.
 - Particle extraction diagnostics mixins are applied only when `vantaboost.profileParticleExtraction=true`.
 - The CI smoke-test mixin is applied only when `vantaboost.ciSmoke=true`.
 
-A normal launch with experimental features disabled therefore has no entity/block-entity culling wrappers, per-particle profiler callback, or CI-only tick probe installed. These are startup flags; changing them requires restarting Minecraft. CI exercises the fully enabled, entity-only, block-entity-only, and default-disabled mixin sets.
+A normal launch applies the conservative entity and block-entity culling mixins without JVM feature flags. They remain experimental and can be independently force-disabled with the properties above. Particle diagnostics and the CI-only tick probe remain opt-in and are not installed during ordinary launches. These are startup flags; changing them requires restarting Minecraft. CI exercises the normal default-on set, combined, entity-only, block-entity-only, and explicitly disabled mixin sets.
 
 ## Target toolchain
 
@@ -108,7 +108,7 @@ Version values live in gradle.properties and must be updated as a coordinated, t
 
 ## Experimental entity occlusion integration
 
-The current prototype is client-only and does not add a Vanta Client dependency. It is disabled by default until in-game visual correctness and controlled performance benchmarks pass; enable it with `-Dvantaboost.enableEntityOcclusion=true` and force it off with `-Dvantaboost.disableEntityOcclusion=true`.
+The current prototype is client-only and does not add a Vanta Client dependency. It initializes by default without a JVM feature flag, but remains experimental until in-game visual correctness and controlled performance benchmarks pass. Force it off with `-Dvantaboost.disableEntityOcclusion=true`.
 
 - `EntityRenderer.shouldRender(Entity, Frustum, double, double, double)Z` redirects its `Frustum.isVisible(AABB)Z` call. The redirect preserves vanilla frustum visibility and reuses the exact AABB vanilla already computed.
 - ClientLevel direct, verified, and predicted block-state updates, section activation, chunk loads, and chunk unloads invalidate cached visibility.
@@ -128,7 +128,7 @@ The block-entity prototype is client-only and independent of Vanta Client.
 - The tested envelope is a 3×3×3 AABB around the block-entity block position. It is intentionally wider than the ordinary block bounds to cover double chests, beds, and small model protrusions. This bound still requires in-game visual verification for every allowlisted renderer; expand the allowlist only with inspected geometry and correctness tests.
 - A synchronous ray from the main camera to the envelope center identifies a candidate occluder. The projected envelope must fit strictly inside a bounded rectangle of adjacent vanilla opaque full-block faces on one plane. The ray uses `CollisionContext.empty()` rather than the mutable camera entity's collision context. The hit coordinate must match the block's outer face plane within `PLANE_EPSILON`; interior collision-shape hits fail open. Every face cell is checked; partial faces, holes, modded blocks, and uncertain projections fail open.
 - The per-tick query budget is 32. Results use a weak-key cache keyed by exact conservative bounds. Positive occlusion results require the exact camera snapshot and current ClientLevel block/chunk/world revision; negative (visible) results may be reused across camera movement and world revisions because they can only cause extra rendering.
-- The optimization fails open with Iris shader packs active or when the Iris API cannot be queried. Canvas and Entity Culling disable it. VulkanMod's custom `WorldRenderer` bypasses vanilla `LevelRenderer.extractVisibleBlockEntities`; the extraction-scope guard therefore leaves the block-entity culler inactive on that path. This is source-level fail-open behavior, not a live compatibility test. It is disabled by default until in-game visual correctness is verified; enable with -Dvantaboost.enableBlockEntityOcclusion=true and force it off with -Dvantaboost.disableBlockEntityOcclusion=true. Opt-in diagnostics: -Dvantaboost.profileBlockEntityOcclusion=true.
+- The optimization fails open with Iris shader packs active or when the Iris API cannot be queried. Canvas and Entity Culling disable it. VulkanMod's custom `WorldRenderer` bypasses vanilla `LevelRenderer.extractVisibleBlockEntities`; the extraction-scope guard therefore leaves the block-entity culler inactive on that path. This is source-level fail-open behavior, not a live compatibility test. The feature initializes by default without a JVM feature flag, but remains experimental until in-game visual correctness is verified. Force it off with -Dvantaboost.disableBlockEntityOcclusion=true. Opt-in diagnostics: -Dvantaboost.profileBlockEntityOcclusion=true.
 - This remains an experimental correctness prototype. CI compilation and mixin application do not prove that renderer bounds are complete, that no visible block entity is hidden, or that performance improves. A dense-build visual regression pass and controlled before/after profile are required.
 
 ## Particle extraction diagnostics
