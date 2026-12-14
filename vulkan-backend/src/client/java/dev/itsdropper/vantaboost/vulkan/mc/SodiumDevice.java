@@ -14,7 +14,7 @@ public final class SodiumDevice implements RenderDevice {
 
 	public SodiumDevice(VkGpuDevice device) {
 		this.device = device;
-		this.commands = new SodiumCommands(device);
+		this.commands = device.sodiumCommands();
 	}
 
 	@Override
