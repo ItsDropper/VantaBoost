@@ -54,9 +54,14 @@ public final class VantaBoostSettings {
     }
 
     public static void setGpuMeshPath(boolean enabled) {
-        gpuMeshPath = enabled;
+        // Do not allow UI/config changes to reactivate the currently broken mesh path.
+        gpuMeshPath = false;
         Properties properties = new Properties();
-        properties.setProperty(GPU_MESH_PATH_PROPERTY, Boolean.toString(enabled));
+        properties.setProperty(GPU_MESH_PATH_PROPERTY, "false");
+        if (enabled) {
+            LoggerFactory.getLogger("vantaboost-vulkan").warn(
+                    "GPU mesh terrain cannot be enabled in this build; indexed terrain rendering remains active");
+        }
         Path file = file();
         Path temporary = file.resolveSibling(file.getFileName() + ".tmp");
         try {
