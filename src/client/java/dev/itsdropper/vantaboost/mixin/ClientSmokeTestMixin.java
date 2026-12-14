@@ -50,9 +50,11 @@ public abstract class ClientSmokeTestMixin {
                     "net.minecraft.client.particle.QuadParticleGroup", false, classLoader);
 
             boolean entityOcclusionEnabled = OcclusionFeaturePolicy.isEnabled(
+                    true,
                     Boolean.getBoolean("vantaboost.enableEntityOcclusion"),
                     Boolean.getBoolean("vantaboost.disableEntityOcclusion"));
             boolean blockEntityOcclusionEnabled = OcclusionFeaturePolicy.isEnabled(
+                    true,
                     Boolean.getBoolean("vantaboost.enableBlockEntityOcclusion"),
                     Boolean.getBoolean("vantaboost.disableBlockEntityOcclusion"));
             boolean particleProfilerEnabled = Boolean.getBoolean("vantaboost.profileParticleExtraction");
