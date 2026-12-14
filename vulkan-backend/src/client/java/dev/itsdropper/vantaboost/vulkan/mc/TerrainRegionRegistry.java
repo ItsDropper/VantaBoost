@@ -21,6 +21,7 @@ final class TerrainRegionRegistry {
         boolean uploaded;
         int drawSlot = -1;
         int drawCount;
+        int[] drawRecords;
 
         private Entry(int id, float x, float y, float z,
                       long vertexBuffer, long vertexOffset, long vertexSize, long vertexAddress,
