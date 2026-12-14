@@ -190,7 +190,7 @@ class VkMeshShaderSourceTest {
     }
 
     @Test
-    void compactingTaskAndVertexReuseMeshShadersCompileToSpirv() {
+    void quadExpandedMeshShaderCompilesToSpirv() {
         String vertex = """
                 #version 150
                 layout(std140) uniform ChunkData { vec4 value; };
@@ -221,11 +221,15 @@ class VkMeshShaderSourceTest {
                 """;
         String meshSource = VkMeshPipeline.meshShaderSource(vertex, block);
         assertTrue(meshSource.contains("meshGroupOffsets[middle] <= taskIndex"));
-        assertTrue(meshSource.contains("SetMeshOutputsEXT(vertexCount, primitiveCount)"));
-        assertTrue(meshSource.contains("processVertex(vertexIndex, i, draw, drawRegion, vertices, chunkData)"));
-        assertTrue(meshSource.contains("gl_PrimitiveTriangleIndicesEXT[primitive] = uvec3(first, first + 1u, first + 2u)"));
-        assertTrue(!meshSource.contains("veloHashKeys"));
-        assertTrue(!meshSource.contains("veloOccurrenceMap"));
+        assertTrue(meshSource.contains("max_vertices = 168, max_primitives = 84"));
+        assertTrue(meshSource.contains("uint quadCount = segmentIndexCount / 6u"));
+        assertTrue(meshSource.contains("uint i3 = indices.indexWords[indexBase + 4u]"));
+        assertTrue(meshSource.contains("vertexCount = quadCount * 4u"));
+        assertTrue(meshSource.contains("primitiveCount = quadCount * 2u"));
+        assertTrue(meshSource.contains("uvec3(vertexBase + 0u, vertexBase + 1u, vertexBase + 2u)"));
+        assertTrue(meshSource.contains("uvec3(vertexBase + 2u, vertexBase + 3u, vertexBase + 0u)"));
+        assertTrue(!meshSource.contains("processVertex(vertexIndex, i, draw, drawRegion, vertices, chunkData)"));
+        assertTrue(!meshSource.contains("for (uint i = gl_LocalInvocationIndex; i < vertexCount;"));
         try (ShaderCompiler compiler = new ShaderCompiler()) {
             ByteBuffer task = compiler.compileTask(VkMeshPipeline.taskShaderSource(), "vantaboost-terrain-task");
             ByteBuffer mesh = compiler.compileMesh(meshSource, "vantaboost-terrain-mesh");
