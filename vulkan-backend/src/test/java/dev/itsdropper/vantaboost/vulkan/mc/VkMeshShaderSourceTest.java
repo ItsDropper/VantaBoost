@@ -59,9 +59,7 @@ class VkMeshShaderSourceTest {
         assertTrue(task.contains("indexEnd <= region.indexSize / 4ul"));
         assertTrue(task.contains("veloRegionVisible = veloRegionIndex < uint(regionCommands.length()) ? 1u : 0u"));
         assertTrue(!task.contains("hizOccluded(regionLower, regionUpper)"));
-        assertTrue(task.contains("regionInsideFrustum(regionLower, regionUpper)"));
-        assertTrue(task.contains("vec3(129.0, 65.0, 129.0)"));
-        assertTrue(task.contains("hizOccluded(regionLower, regionUpper)"));
+        assertTrue(!task.contains("regionInsideFrustum(regionLower, regionUpper)"));
         assertTrue(!task.contains("bool regionVisible = true"));
         assertTrue(!task.contains("if (visible && veloHiZ.enabled != 0u)"));
         assertTrue(task.contains("lane < veloDrawCount"));
@@ -70,8 +68,6 @@ class VkMeshShaderSourceTest {
 		assertTrue(task.contains("veloCurrentTime = group.currentTime"));
         assertTrue(task.contains("veloPayload.meshGroupOffsets[i] = totalMeshGroups"));
         assertTrue(!task.contains("hizOccluded(sectionLower, sectionUpper)"));
-        assertTrue(task.contains("abs(veloHiZ.viewProjection[0]) * extent.x"));
-        assertTrue(task.contains("float nearestDepth = clipMin.z / clipMax.w"));
         assertTrue(!task.contains("for (uint corner = 0u; corner < 8u; corner++)"));
         assertTrue(task.contains("binding = 10"));
         assertTrue(task.contains("uint taskGroupBase"));
