@@ -726,3 +726,27 @@ A genuine in-tree Vulkan backend is not a small mixin optimization. It requires 
 - Validation plan: Gradle build/tests including task-shader SPIR-V compilation and region-ID retirement tests; client mixin smoke tests; Vulkan validation and synchronization validation; runtime checks for region rebuild/unload, chunk-data replacement, camera rotation, frustum-edge visibility, animated blocks, shader reload, resize, and shutdown. On target hardware compare identical warm scenes with the GPU mesh path on/off, using GPU graphics timestamps, CPU terrain draw/flush time, average FPS, and p50/p95/p99 frame times. Include both dense nearby terrain and sparse distant terrain.
 - Benchmark results: None yet.
 - Rollback condition: Revert or gate hierarchical culling if any visible terrain disappears, validation reports hazards, region metadata becomes stale, or repeated measurements regress p95/p99 frame times. Revert the persistent table independently if host-visible random reads are slower than the previous ring-backed metadata path.
+
+### [VB-90-P2] Persist per-region section draw records
+
+- Status: Implemented — Gradle, shader compiler, and client smoke-test validation pending; target-hardware comparison required
+- Subsystem: Sodium terrain draw metadata and GPU mesh dispatch
+- Relevant source paths: `SodiumTerrain.java`, `TerrainRegionRegistry.java`, and `VkMeshPipeline.java`
+- Root cause: Although region buffer addresses and origins were persistent, every draw still rebuilt each 12-byte section record in native scratch memory, copied it into a second native batch buffer, then copied the whole batch into the GPU upload ring.
+- Mechanism: Each resident region owns a persistent draw-table slot sized for at most 256 section draws (8 x 4 x 8 sections). The mapped, host-coherent storage buffer is written only when the region's draw count or an index-count/first-index/base-vertex tuple changes. The task-group records now reference the region's stable draw-table slot directly. Unchanged draw lists require only a comparison against the mapped records and no draw-table upload or staging copy.
+- In-flight safety: A changed draw list receives a new slot rather than overwriting memory that an earlier submission may still read. The previous slot is returned to the free list through `VkStream.defer`. Region replacement/removal retires both the region ID and its draw slot together. Draw-table growth copies the old table and defers destruction of the old buffer. If a region exceeds 256 records or the device storage-buffer range cannot accommodate another slot, that region uses the indexed fallback.
+- Expected effect: Removes per-frame draw-record writes to native scratch, native batch copies, and GPU ring uploads for unchanged region geometry. It does not remove the CPU scan needed to verify that Sodium's current batch still matches the cached draw list. No FPS gain is claimed before measurement.
+- Validation: Confirm draw slot reuse only after timeline retirement; region rebuild/removal; batch changes; table growth; max-storage fallback; and all descriptor ranges. Compare uploaded bytes and CPU terrain draw time before/after.
+- Benchmark results: None yet.
+
+### [VB-90-P3] Workgroup-local indexed vertex reuse
+
+- Status: Implemented — shader compilation and Vulkan runtime validation pending; target-hardware measurements required
+- Subsystem: Mesh shader vertex fetch and transform
+- Relevant source path: `VkMeshPipeline.java`
+- Root cause: The mesh shader previously fetched, decoded, and transformed one output vertex for every index occurrence. Repeated indices within a mesh workgroup therefore repeated vertex work even though they referenced the same source vertex.
+- Mechanism: Each mesh workgroup builds a 512-entry shared-memory open-addressed hash table for at most 252 index occurrences. It inserts source vertex indices, assigns one compact output vertex ID per unique key in a separate pass, maps each index occurrence to that compact ID, then runs the existing vertex decode/transform once per unique source vertex. Triangle primitive indices are rewritten to reference the compact output vertices. The table load factor is at most 50%; all cache storage is workgroup-local.
+- Expected effect: Reduces repeated source vertex reads, attribute unpacking, and vertex shader work when triangles share indices. For all-unique index ranges it adds hashing overhead without reducing vertex count, so acceptance depends on real terrain index reuse and GPU timing. No FPS gain is claimed.
+- Correctness constraints: Preserve triangle order and winding; never exceed 252 output vertices or 84 primitives; initialize shared state before use; ensure the key-to-output mapping is complete before writing mesh outputs; preserve the indexed fallback.
+- Validation: Compile both generated task and mesh SPIR-V; Vulkan validation on dense terrain, region edges, animated blocks, and shader reload; compare images and GPU graphics timing. Benchmark both repeated-index and low-reuse workloads; disable/revert if p95/p99 or GPU time regresses.
+- Benchmark results: None yet.
