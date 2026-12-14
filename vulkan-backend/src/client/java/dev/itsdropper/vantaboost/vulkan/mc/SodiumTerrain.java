@@ -461,7 +461,6 @@ public final class SodiumTerrain {
 			device.stream.recordPersistentDraw(true);
 			return entry.drawSlot;
 		}
-		device.stream.recordPersistentDraw(false);
 
 		int slot = freeDrawSlots.isEmpty() ? nextDrawSlot : freeDrawSlots.peekFirst();
 		if (!ensureDrawTableCapacity(slot + 1)) return -1;
@@ -488,6 +487,7 @@ public final class SodiumTerrain {
 		entry.drawSlot = slot;
 		entry.drawCount = count;
 		if (previousSlot >= 0) device.stream.defer(() -> freeDrawSlots.addLast(previousSlot));
+		device.stream.recordPersistentDraw(false);
 		return slot;
 	}
 
