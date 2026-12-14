@@ -192,9 +192,7 @@ final class VkMeshPipeline implements AutoCloseable {
 					sectionUpper = sectionLower + vec3(20.0);
                     // Section culling is temporarily bypassed for the same visibility test.
 				}
-				if (visible && veloHiZ.enabled != 0u) {
-					visible = !hizOccluded(sectionLower, sectionUpper);
-				}
+				// Hi-Z rejection is bypassed during visibility isolation.
 
 				if (visible) {
 					uint compactSlot = atomicAdd(veloVisibleCount, 1u);
