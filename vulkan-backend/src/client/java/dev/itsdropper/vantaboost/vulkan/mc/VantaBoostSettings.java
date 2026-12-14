@@ -49,8 +49,7 @@ public final class VantaBoostSettings {
     }
 
     public static void setGpuMeshPath(boolean enabled) {
-        // Do not allow UI/config changes to reactivate the currently broken mesh path.
-        gpuMeshPath = false;
+        // Mesh shaders remain opt-in; an explicit user choice is applied immediately and persisted.
         Properties properties = new Properties();
         gpuMeshPath = enabled;
         properties.setProperty(GPU_MESH_PATH_PROPERTY, Boolean.toString(enabled));
