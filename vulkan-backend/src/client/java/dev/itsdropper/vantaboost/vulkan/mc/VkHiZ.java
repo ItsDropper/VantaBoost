@@ -162,6 +162,13 @@ final class VkHiZ implements AutoCloseable {
         return COMPUTE_SOURCE;
     }
 
+    /** Avoid building a depth pyramid when the resident terrain set is too small to amortize it. */
+    static final int MIN_REGIONS_FOR_CAPTURE = 96;
+
+    static boolean shouldCapture(int residentRegions) {
+        return residentRegions >= MIN_REGIONS_FOR_CAPTURE;
+    }
+
     static int mipCountFor(int width, int height) {
         if (width <= 0 || height <= 0) return 0;
         return 32 - Integer.numberOfLeadingZeros(Math.max(width, height));
