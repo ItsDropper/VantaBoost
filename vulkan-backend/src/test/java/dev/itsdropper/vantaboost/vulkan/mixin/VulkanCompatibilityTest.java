@@ -27,6 +27,7 @@ class VulkanCompatibilityTest {
     void allowsOnlyTheCompiledAndTestedSodiumVersion() {
         assertTrue(VulkanCompatibility.isBackendAllowed(false, "mc1.21.11-0.8.12"));
         assertTrue(VulkanCompatibility.isBackendAllowed(false, "0.8.12"));
+        assertTrue(VulkanCompatibility.isBackendAllowed(false, "0.8.12+mc1.21.11"));
     }
 
     @Test
