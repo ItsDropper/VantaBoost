@@ -96,6 +96,28 @@ final class VkStream {
 	int statMeshTaskGroups;
 	int statPersistentDrawHits;
 	int statPersistentDrawUpdates;
+	long statSodiumUploadBytes;
+	long statBufferCopyBytes;
+	long statBufferAllocationBytes;
+	int statBufferAllocations;
+	int statBufferCopies;
+
+	void recordBufferAllocation(long bytes) {
+		if (!STATS) return;
+		statBufferAllocations++;
+		statBufferAllocationBytes += bytes;
+	}
+
+	void recordBufferCopy(long bytes) {
+		if (!STATS) return;
+		statBufferCopies++;
+		statBufferCopyBytes += bytes;
+	}
+
+	void recordSodiumUpload(long bytes) {
+		if (!STATS) return;
+		statSodiumUploadBytes += bytes;
+	}
 
 	void recordMeshBatch(int regions, int drawRecords, int taskGroups) {
 		if (!STATS) return;
@@ -268,6 +290,10 @@ final class VkStream {
 						"terrain GPU path per frame: {} regions, {} section draws, {} task groups; persistent draw records: {} unchanged, {} updated",
 						statMeshRegions / 2000.0, statMeshDrawRecords / 2000.0, statMeshTaskGroups / 2000.0,
 						statPersistentDrawHits, statPersistentDrawUpdates);
+			org.slf4j.LoggerFactory.getLogger("vantaboost-vulkan").info(
+						"Sodium buffer traffic per frame: {} KB upload, {} KB copy across {} copies, {} KB new arena storage across {} allocations",
+						statSodiumUploadBytes / 2000.0 / 1024.0, statBufferCopyBytes / 2000.0 / 1024.0,
+						statBufferCopies, statBufferAllocationBytes / 2000.0 / 1024.0, statBufferAllocations);
 			org.slf4j.LoggerFactory.getLogger("vantaboost-vulkan").info("live: {}, {} deferred, {} + {} ring blocks, {}",
 					core.memoryStats(), deferred.size(), bulk.retired.size(), gpu.retired.size(), liveStats.get());
 			gpuNanos = 0;
@@ -280,6 +306,8 @@ final class VkStream {
 			statTerrainDrawCalls = statMeshFlushes = 0;
 			statMeshRegions = statMeshDrawRecords = statMeshTaskGroups = 0;
 			statPersistentDrawHits = statPersistentDrawUpdates = 0;
+			statSodiumUploadBytes = statBufferCopyBytes = statBufferAllocationBytes = 0;
+			statBufferAllocations = statBufferCopies = 0;
 		}
 	}
 
