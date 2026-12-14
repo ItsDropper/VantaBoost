@@ -53,7 +53,6 @@ final class VkStream {
 		long serial;
 	}
 
-	private static final org.slf4j.Logger LOGGER = org.slf4j.LoggerFactory.getLogger("vantaboost-vulkan");
 	final VkCore core;
 	private final long timeline;
 	private final long alignment;
