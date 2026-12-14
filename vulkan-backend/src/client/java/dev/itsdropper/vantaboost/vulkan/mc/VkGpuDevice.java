@@ -41,6 +41,7 @@ public final class VkGpuDevice implements GpuDevice {
 	final VkPipelines pipelines;
 	final VkPresenter presenter;
 	final VkTimerPool timers;
+	final VkTimerPool profileTimers;
 	private final VkCommandEncoderImpl encoder;
 	private SodiumTerrain terrain;
 	private final java.util.HashMap<String, VkSlot> slots = new java.util.HashMap<>();
@@ -60,7 +61,10 @@ public final class VkGpuDevice implements GpuDevice {
 		core = new VkCore(window, vsync);
 		stream = new VkStream(core);
 		timers = new VkTimerPool(stream);
-		presenter = new VkPresenter(core, stream, timers);
+		// Pass timing can generate far more outstanding timestamp pairs than the single frame timer.
+		// Keep diagnostic queries isolated so profiling cannot starve whole-frame timing.
+		profileTimers = new VkTimerPool(stream, 2048);
+		presenter = new VkPresenter(core, stream, timers, profileTimers);
 		pipelines = new VkPipelines(core, this::slot, shaderSources, cacheDir);
 		stream.liveStats = pipelines::stats;
 		encoder = new VkCommandEncoderImpl(this);
@@ -394,6 +398,8 @@ public final class VkGpuDevice implements GpuDevice {
 		}
 		pipelines.close();
 		presenter.close();
+		timers.close();
+		profileTimers.close();
 		// the rest dies with the process: Minecraft is shutting down and still holds its textures and buffers
 		encoder.close();
 	}
