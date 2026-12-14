@@ -345,6 +345,18 @@ final class VkStream {
 		return commands;
 	}
 
+	/** Records a buffer copy after earlier graphics work and before the next rendering pass. */
+	void copyBuffer(long sourceBuffer, long sourceOffset, long destinationBuffer, long destinationOffset, long size) {
+		if (size <= 0) return;
+		VkCommandBuffer commands = beforeTransfer();
+		recordBufferCopy(size);
+		try (MemoryStack stack = stackPush()) {
+			VkBufferCopy.Buffer region = VkBufferCopy.calloc(1, stack);
+			region.get(0).srcOffset(sourceOffset).dstOffset(destinationOffset).size(size);
+			vkCmdCopyBuffer(commands, sourceBuffer, destinationBuffer, region);
+		}
+	}
+
 	/** Between two transfers where the second depends on the first. */
 	void transferBarrier() {
 		transferEpoch++;
