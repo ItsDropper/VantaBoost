@@ -106,9 +106,13 @@ class VkMeshShaderSourceTest {
                 layout(push_constant) uniform VeloPush { vec3 u_RegionOffset; int u_CurrentTime; };
                 layout(std140) uniform VeloTerrain { mat4 u_ProjectionMatrix; };
                 """;
+        String meshSource = VkMeshPipeline.meshShaderSource(vertex, block);
+        assertTrue(meshSource.contains("veloSourceVertices[i] = vertexIndex"));
+        assertTrue(meshSource.contains("uint vertexIndex = veloSourceVertices[i]"));
+        assertTrue(meshSource.contains("veloOccurrenceMap[primitive * 3u]"));
         try (ShaderCompiler compiler = new ShaderCompiler()) {
             ByteBuffer task = compiler.compileTask(VkMeshPipeline.taskShaderSource(), "vantaboost-terrain-task");
-            ByteBuffer mesh = compiler.compileMesh(VkMeshPipeline.meshShaderSource(vertex, block), "vantaboost-terrain-mesh");
+            ByteBuffer mesh = compiler.compileMesh(meshSource, "vantaboost-terrain-mesh");
             try {
                 assertTrue(task.remaining() > 0, "task shader should produce SPIR-V");
                 assertTrue(mesh.remaining() > 0, "mesh shader should produce SPIR-V");
