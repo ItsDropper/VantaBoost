@@ -801,3 +801,16 @@ A genuine in-tree Vulkan backend is not a small mixin optimization. It requires 
 - Correctness constraints: Preserve triangle order and winding; never exceed 252 output vertices or 84 primitives; initialize shared state before use; ensure the key-to-output mapping is complete before writing mesh outputs; preserve the indexed fallback.
 - Validation: Compile both generated task and mesh SPIR-V; Vulkan validation on dense terrain, region edges, animated blocks, and shader reload; compare images and GPU graphics timing. Benchmark both repeated-index and low-reuse workloads; disable/revert if p95/p99 or GPU time regresses.
 - Benchmark results: None yet.
+
+
+### [VB-90-P8] Preserve Iris by gating Vulkan renderer redirects
+
+- Status: Implemented — CI and runtime compatibility validation pending
+- Subsystem: Optional Vulkan backend and Iris shader-pack compatibility
+- Relevant source paths: `VkMixinPlugin.java`, `VulkanCompatibility.java`, and `VulkanCompatibilityTest.java`
+- Root cause: The Vulkan mixin plugin applied GL/window/render-system redirections unconditionally. Iris requires Minecraft's OpenGL rendering path for its shader-pack pipeline, which the current Vulkan backend does not implement.
+- Mechanism: Detect the Fabric mod ID `iris` during Mixin plugin initialization. When Iris is present, disable every Vulkan backend mixin before target transformation and leave Minecraft on OpenGL. VantaBoost's main mod and its non-renderer optimizations remain loadable. When Iris is absent, existing Vulkan backend behavior is unchanged.
+- Compatibility boundary: This is an intentional OpenGL fallback, not Iris shader-pack rendering on Vulkan. VulkanMod and Iris remain mutually exclusive renderer configurations. No claim is made that every third-party Iris addon is compatible.
+- Correctness constraints: Do not apply any Vulkan redirect mixin when Iris is loaded; do not add a hard Iris dependency; do not change the default OpenGL path or non-Iris Vulkan path.
+- Validation plan: Unit-test the compatibility policy; run backend Gradle tests/build and client mixin smoke tests with and without Iris. On a real client, verify Iris loads, shader packs can be enabled/reloaded, and no Vulkan window/render-system redirection logs appear.
+- Benchmark results: Not applicable; this is a compatibility fix, not an FPS optimization.
