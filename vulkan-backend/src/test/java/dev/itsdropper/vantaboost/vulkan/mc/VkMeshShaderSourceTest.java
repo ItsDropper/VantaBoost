@@ -43,7 +43,7 @@ class VkMeshShaderSourceTest {
     @Test
     void compactDrawAbiUsesSeparateRegionRecords() {
         assertEquals(12, VkMeshPipeline.DRAW_RECORD_BYTES);
-        assertEquals(40, VkMeshPipeline.REGION_RECORD_BYTES);
+        assertEquals(64, VkMeshPipeline.REGION_RECORD_BYTES);
         assertEquals(12, VkMeshPipeline.REGION_GROUP_RECORD_BYTES);
         assertEquals(256, VkMeshPipeline.MAX_DRAWS_PER_REGION);
 
@@ -54,6 +54,11 @@ class VkMeshShaderSourceTest {
         assertTrue(task.contains("regionGroups[gl_WorkGroupID.x + veloPush.taskGroupBase]"));
         assertTrue(task.contains("veloPayload.regionIndex = veloRegionIndex"));
         assertTrue(task.contains("veloRegionVisible"));
+        assertTrue(task.contains("region.vertexSize >= 20ul"));
+        assertTrue(task.contains("region.indexSize >= 4ul"));
+        assertTrue(task.contains("indexEnd <= region.indexSize / 4ul"));
+        assertTrue(task.contains("veloRegionVisible = veloRegionIndex < uint(regionCommands.length()) ? 1u : 0u"));
+        assertTrue(!task.contains("hizOccluded(regionLower, regionUpper)"));
         assertTrue(task.contains("regionInsideFrustum(regionLower, regionUpper)"));
         assertTrue(task.contains("vec3(129.0, 65.0, 129.0)"));
         assertTrue(task.contains("hizOccluded(regionLower, regionUpper)"));
@@ -225,6 +230,9 @@ class VkMeshShaderSourceTest {
         String meshSource = VkMeshPipeline.meshShaderSource(vertex, block);
         assertTrue(meshSource.contains("meshGroupOffsets[middle] <= taskIndex"));
         assertTrue(meshSource.contains("max_vertices = 168, max_primitives = 84"));
+        assertTrue(meshSource.contains("int64_t vertexLimit = int64_t(drawRegion.vertexSize / 20ul)"));
+        assertTrue(meshSource.contains("atomicOr(veloInvalidDraw, 1u)"));
+        assertTrue(meshSource.contains("i3 == i2 && i5 == i0"));
         assertTrue(meshSource.contains("uint quadCount = segmentIndexCount / 6u"));
         assertTrue(meshSource.contains("uint i3 = indices.indexWords[indexBase + 4u]"));
         assertTrue(meshSource.contains("vertexCount = quadCount * 4u"));
