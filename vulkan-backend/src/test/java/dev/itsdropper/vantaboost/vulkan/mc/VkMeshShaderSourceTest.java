@@ -74,7 +74,7 @@ class VkMeshShaderSourceTest {
         String directMesh = VkMeshPipeline.meshShaderSource(
                 "layout(std140) uniform ChunkData { vec4 value; };\\nin uvec2 a_Position;\\nin vec4 a_Color;\\nin uvec2 a_TexCoord;\\nin uvec4 a_LightAndData;\\nout vec4 v_Color;\\nout vec2 v_TexCoord;\\nout vec2 v_FragDistance;\\nout float fadeFactor;\\nflat out uint v_Material;\\nuniform sampler2D u_LightTex;\\nvoid _vert_init() {}\\nvoid main() { _vert_init(); gl_Position = vec4(0.0); v_Color = vec4(1.0); v_TexCoord = vec2(0.0); v_FragDistance = vec2(0.0); fadeFactor = 1.0; v_Material = 0u; }",
                 "layout(push_constant) uniform VeloPush { vec3 u_RegionOffset; int u_CurrentTime; };\\nlayout(std140) uniform VeloTerrain { mat4 u_ProjectionMatrix; };");
-        assertTrue(directMesh.contains("processVertex(vertexIndex, i, draw, drawRegion, vertices, chunkData)"));
+        assertTrue(directMesh.contains("processVertex(uint(int(i0) + draw.vertexOffset), vertexBase + 0u, draw, drawRegion, vertices, chunkData)"));
         assertTrue(!directMesh.contains("veloHashKeys"));
 
 
