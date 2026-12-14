@@ -159,8 +159,15 @@ final class VkMeshPipeline implements AutoCloseable {
 					RegionCommand firstRegion = regionCommands[veloRegionIndex];
 					vec3 regionLower = vec3(firstRegion.regionX, firstRegion.regionY, firstRegion.regionZ) - vec3(2.0);
 					vec3 regionUpper = vec3(firstRegion.regionX + 130.0, firstRegion.regionY + 66.0, firstRegion.regionZ + 130.0);
-				// Fail open while validating GPU terrain visibility on real hardware.
-				bool regionVisible = true;
+                    bool regionVisible = true;
+                    for (int i = 0; i < 6; i++) {
+                        vec3 positive = mix(regionLower, regionUpper,
+                                greaterThanEqual(veloPush.cullPlanes[i].xyz, vec3(0.0)));
+                        if (dot(veloPush.cullPlanes[i].xyz, positive) + veloPush.cullPlanes[i].w < 0.0) {
+                            regionVisible = false;
+                            break;
+                        }
+                    }
 					veloRegionVisible = regionVisible ? 1u : 0u;
 				}
 				barrier();
@@ -185,9 +192,16 @@ final class VkMeshPipeline implements AutoCloseable {
 					uvec3 relativeSection = (uvec3(section) >> uvec3(5u, 0u, 2u)) & uvec3(7u, 3u, 7u);
 					sectionLower = vec3(region.regionX, region.regionY, region.regionZ) + vec3(relativeSection) * 16.0 - vec3(2.0);
 					sectionUpper = sectionLower + vec3(20.0);
-					// Section-frustum culling is disabled until packed section bounds are validated.
+                    for (int i = 0; i < 6; i++) {
+                        vec3 positive = mix(sectionLower, sectionUpper,
+                                greaterThanEqual(veloPush.cullPlanes[i].xyz, vec3(0.0)));
+                        if (dot(veloPush.cullPlanes[i].xyz, positive) + veloPush.cullPlanes[i].w < 0.0) {
+                            visible = false;
+                            break;
+                        }
+                    }
 				}
-				if (false && visible && veloHiZ.enabled != 0u) {
+				if (visible && veloHiZ.enabled != 0u) {
 					visible = !hizOccluded(sectionLower, sectionUpper);
 				}
 
@@ -287,11 +301,6 @@ final class VkMeshPipeline implements AutoCloseable {
 				int currentTime;
 			};
 			taskPayloadSharedEXT VeloTaskPayload veloPayload;
-			shared uint veloHashKeys[512];
-			shared uint veloHashValues[512];
-			shared uint veloUniqueVertices[252];
-			shared uint veloOccurrenceMap[252];
-			shared uint veloUniqueCount;
 			#define u_RegionOffset vec3(drawRegion.regionX, drawRegion.regionY, drawRegion.regionZ)
 			#define u_CurrentTime veloPayload.currentTime
 			%CHUNK_MACROS%
@@ -327,53 +336,18 @@ final class VkMeshPipeline implements AutoCloseable {
 				IndexData indices = IndexData(drawRegion.indexAddress);
 				ChunkDataRef chunkData = ChunkDataRef(drawRegion.chunkAddress);
 
-				// Build a workgroup-local vertex cache. The table is twice the maximum
-				// index count, so linear probing always has free slots at <= 50% load.
-				for (uint slot = gl_LocalInvocationIndex; slot < 512u; slot += gl_WorkGroupSize.x) {
-					veloHashKeys[slot] = 0xffffffffu;
-				}
-				if (gl_LocalInvocationIndex == 0u) veloUniqueCount = 0u;
+				// Conservative baseline: expand each index directly into a mesh vertex.
+				// This avoids shared hash-table races and proves the mesh output/index ABI first.
+				SetMeshOutputsEXT(vertexCount, primitiveCount);
 				barrier();
-
 				for (uint i = gl_LocalInvocationIndex; i < vertexCount; i += gl_WorkGroupSize.x) {
 					uint index = indices.indexWords[draw.firstIndex + firstIndex + i];
 					uint vertexIndex = uint(int(index) + draw.vertexOffset);
-					uint hash = (vertexIndex * 2654435761u) & 511u;
-					for (uint probe = 0u; probe < 512u; probe++) {
-						uint slot = (hash + probe) & 511u;
-						uint previous = atomicCompSwap(veloHashKeys[slot], 0xffffffffu, vertexIndex);
-						if (previous == 0xffffffffu) {
-							uint unique = atomicAdd(veloUniqueCount, 1u);
-							veloHashValues[slot] = unique;
-							veloUniqueVertices[unique] = vertexIndex;
-							veloOccurrenceMap[i] = slot;
-							break;
-						}
-						if (previous == vertexIndex) {
-							veloOccurrenceMap[i] = slot;
-							break;
-						}
-					}
-				}
-				// Insertion winners publish both the key and compact ID before any
-				// invocation resolves its saved hash slot into an output vertex ID.
-				barrier();
-
-				for (uint i = gl_LocalInvocationIndex; i < vertexCount; i += gl_WorkGroupSize.x) {
-					veloOccurrenceMap[i] = veloHashValues[veloOccurrenceMap[i]];
-				}
-				barrier();
-
-				SetMeshOutputsEXT(veloUniqueCount, primitiveCount);
-				barrier();
-				for (uint i = gl_LocalInvocationIndex; i < veloUniqueCount; i += gl_WorkGroupSize.x) {
-					processVertex(veloUniqueVertices[i], i, draw, drawRegion, vertices, chunkData);
+					processVertex(vertexIndex, i, draw, drawRegion, vertices, chunkData);
 				}
 				for (uint primitive = gl_LocalInvocationIndex; primitive < primitiveCount; primitive += gl_WorkGroupSize.x) {
-					gl_PrimitiveTriangleIndicesEXT[primitive] =
-						uvec3(veloOccurrenceMap[primitive * 3u],
-							veloOccurrenceMap[primitive * 3u + 1u],
-							veloOccurrenceMap[primitive * 3u + 2u]);
+					uint first = primitive * 3u;
+					gl_PrimitiveTriangleIndicesEXT[primitive] = uvec3(first, first + 1u, first + 2u);
 				}
 			}
 			""";
