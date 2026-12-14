@@ -43,7 +43,7 @@ class VkMeshShaderSourceTest {
     void compactDrawAbiUsesSeparateRegionRecords() {
         assertEquals(12, VkMeshPipeline.DRAW_RECORD_BYTES);
         assertEquals(40, VkMeshPipeline.REGION_RECORD_BYTES);
-        assertEquals(8, VkMeshPipeline.REGION_GROUP_RECORD_BYTES);
+        assertEquals(12, VkMeshPipeline.REGION_GROUP_RECORD_BYTES);
         assertEquals(256, VkMeshPipeline.MAX_DRAWS_PER_REGION);
 
         String task = VkMeshPipeline.taskShaderSource();
@@ -59,7 +59,7 @@ class VkMeshShaderSourceTest {
         assertTrue(task.contains("lane < veloDrawCount"));
 		assertTrue(task.contains("group.firstDrawAndCount & ~31u"));
 		assertTrue(task.contains("(group.firstDrawAndCount & 31u) + 1u"));
-		assertTrue(task.contains("veloCurrentTime = veloPush.currentTime"));
+		assertTrue(task.contains("veloCurrentTime = group.currentTime"));
         assertTrue(task.contains("veloPayload.meshGroupOffsets[i] = totalMeshGroups"));
         assertTrue(!task.contains("hizOccluded(sectionLower, sectionUpper)"));
         assertTrue(task.contains("abs(veloHiZ.viewProjection[0]) * extent.x"));
@@ -67,7 +67,7 @@ class VkMeshShaderSourceTest {
         assertTrue(!task.contains("for (uint corner = 0u; corner < 8u; corner++)"));
         assertTrue(task.contains("binding = 10"));
         assertTrue(task.contains("uint taskGroupBase"));
-        assertTrue(VkMeshPipeline.PUSH_BYTES == 104);
+        assertTrue(VkMeshPipeline.PUSH_BYTES == 100);
         assertTrue(task.contains("EmitMeshTasksEXT(veloPayload.meshGroupOffsets[veloVisibleCount], 1u, 1u)"));
         assertTrue(!task.contains("veloVisibleCount * veloMaxMeshGroups"));
 
