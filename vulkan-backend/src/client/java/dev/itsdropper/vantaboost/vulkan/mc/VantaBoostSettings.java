@@ -14,7 +14,9 @@ import org.slf4j.LoggerFactory;
 /** Runtime switches exposed through Vanta Client and persisted in config/vantaboost.properties. */
 public final class VantaBoostSettings {
     private static final Path FILE = FabricLoader.getInstance().getConfigDir().resolve("vantaboost.properties");
-    private static volatile boolean gpuMeshPath = true;
+    // The experimental task/mesh terrain path caused VK_ERROR_DEVICE_LOST on real hardware.
+    // Keep the known-good indexed terrain renderer as the default until mesh output is validated.
+    private static volatile boolean gpuMeshPath = false;
 
     private VantaBoostSettings() {}
 
@@ -24,7 +26,7 @@ public final class VantaBoostSettings {
         if (Files.isRegularFile(FILE)) {
             try (InputStream input = Files.newInputStream(FILE)) {
                 properties.load(input);
-                gpuMeshPath = Boolean.parseBoolean(properties.getProperty("gpuMeshPath", "true"));
+                gpuMeshPath = Boolean.parseBoolean(properties.getProperty("gpuMeshPath", "false"));
             } catch (IOException error) {
                 LoggerFactory.getLogger("vantaboost-vulkan").warn("Could not load VantaBoost settings", error);
             }
