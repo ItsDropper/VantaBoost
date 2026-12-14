@@ -43,7 +43,11 @@ final class VkMeshPipeline implements AutoCloseable {
 	static int taskGroupCount(int drawCount) {
 		return (drawCount + TASK_GROUP_SIZE - 1) / TASK_GROUP_SIZE;
 	}
-	private static final int INDICES_PER_MESH = 252;
+	static final int INDICES_PER_MESH = 252;
+
+	static long meshWorkGroupCount(long indexCount) {
+		return indexCount <= 0 ? 0 : (indexCount + INDICES_PER_MESH - 1) / INDICES_PER_MESH;
+	}
 	private static final Pattern LOOSE = Pattern.compile(
 			"(?m)^[ \\t]*uniform[ \\t]+(float|int|uint|bool|vec2|vec3|vec4|ivec2|ivec3|ivec4|mat3|mat4)[ \\t]+(\\w+)[ \\t]*;[^\\n]*$");
 
