@@ -110,7 +110,7 @@ final class VkMeshPipeline implements AutoCloseable {
 					vec3 regionUpper = vec3(firstRegion.regionX + 130.0, firstRegion.regionY + 66.0, firstRegion.regionZ + 130.0);
 					bool regionVisible = true;
 					for (int i = 0; i < 6; i++) {
-						vec3 positive = mix(regionLower, regionUpper, greaterThanEqual(cullPlanes[i].xyz, vec3(0.0)));
+						vec3 positive = mix(regionLower, regionUpper, greaterThanEqual(veloPush.cullPlanes[i].xyz, vec3(0.0)));
 						if (dot(veloPush.cullPlanes[i].xyz, positive) + veloPush.cullPlanes[i].w < 0.0) {
 							regionVisible = false;
 							break;
@@ -139,8 +139,8 @@ final class VkMeshPipeline implements AutoCloseable {
 					vec3 lower = vec3(region.regionX, region.regionY, region.regionZ) + vec3(relativeSection) * 16.0 - vec3(2.0);
 					vec3 upper = lower + vec3(20.0);
 					for (int i = 0; i < 6; i++) {
-						vec3 positive = mix(lower, upper, greaterThanEqual(cullPlanes[i].xyz, vec3(0.0)));
-						if (dot(cullPlanes[i].xyz, positive) + cullPlanes[i].w < 0.0) {
+						vec3 positive = mix(lower, upper, greaterThanEqual(veloPush.cullPlanes[i].xyz, vec3(0.0)));
+						if (dot(veloPush.cullPlanes[i].xyz, positive) + veloPush.cullPlanes[i].w < 0.0) {
 							visible = false;
 							break;
 						}
