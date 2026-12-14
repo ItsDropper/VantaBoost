@@ -151,6 +151,7 @@ final class SodiumCommands implements CommandList {
 	private void allocate(Storage storage, long size) {
 		release(storage);
 		storage.allocation = arena.allocate(size);
+		stream.recordBufferAllocation(size);
 	}
 
 	private void release(Storage storage) {
@@ -187,6 +188,7 @@ final class SodiumCommands implements CommandList {
 		}
 		stream.beforeTransfer();
 		order(sourceStorage, sourceOffset, target, targetOffset, size);
+		stream.recordBufferCopy(size);
 		try (MemoryStack stack = stackPush()) {
 			VkBufferCopy.Buffer region = VkBufferCopy.calloc(1, stack);
 			region.get(0).srcOffset(sourceOffset).dstOffset(target.allocation.offset + targetOffset).size(size);
@@ -237,6 +239,7 @@ final class SodiumCommands implements CommandList {
 		storage.ring = slice.buffer;
 		storage.ringOffset = slice.offset;
 		storage.ringSubmission = stream.serial();
+		stream.recordSodiumUpload(size);
 	}
 
 	@Override
@@ -248,6 +251,7 @@ final class SodiumCommands implements CommandList {
 		storage.size = Math.max(storage.size, offset + size);
 		VkStream.Slice slice = stream.allocate(size);
 		MemoryUtil.memCopy(address, slice.address, size);
+		stream.recordSodiumUpload(size);
 		copy(slice.buffer, slice.offset, null, storage, offset, size);
 	}
 
@@ -290,6 +294,7 @@ final class SodiumCommands implements CommandList {
 		}
 		GlBuffer buffer = mapping.getBufferObject();
 		// The caller wrote into the ring allocation itself, so only the GPU-side copy remains.
+		stream.recordSodiumUpload(mapped.length());
 		copy(mapped.ringBuffer(), mapped.ringOffset(), null, storage(buffer), mapped.targetOffset(), mapped.length());
 		buffer.setActiveMapping(null);
 		mapping.dispose();
