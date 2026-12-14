@@ -56,6 +56,8 @@ class VkMeshShaderSourceTest {
         assertTrue(task.contains("veloRegionVisible"));
         assertTrue(task.contains("region.vertexSize >= 20ul"));
         assertTrue(task.contains("region.indexSize >= 4ul"));
+        assertTrue(task.contains("region.chunkSize >= 1024ul"));
+        assertTrue(task.contains("(region.chunkAddress & 15ul) == 0ul"));
         assertTrue(task.contains("indexEnd <= region.indexSize / 4ul"));
         assertTrue(task.contains("veloRegionVisible = veloRegionIndex < uint(regionCommands.length()) ? 1u : 0u"));
         assertTrue(!task.contains("hizOccluded(regionLower, regionUpper)"));
@@ -227,6 +229,8 @@ class VkMeshShaderSourceTest {
         assertTrue(meshSource.contains("meshGroupOffsets[middle] <= taskIndex"));
         assertTrue(meshSource.contains("max_vertices = 168, max_primitives = 84"));
         assertTrue(meshSource.contains("int64_t vertexLimit = int64_t(drawRegion.vertexSize / 20ul)"));
+        assertTrue(meshSource.contains("drawRegion.chunkSize < 1024ul"));
+        assertTrue(meshSource.contains("(drawRegion.chunkAddress & 15ul) != 0ul"));
         assertTrue(meshSource.contains("atomicOr(veloInvalidDraw, 1u)"));
         assertTrue(meshSource.contains("i3 == i2 && i5 == i0"));
         assertTrue(meshSource.contains("uint quadCount = segmentIndexCount / 6u"));
