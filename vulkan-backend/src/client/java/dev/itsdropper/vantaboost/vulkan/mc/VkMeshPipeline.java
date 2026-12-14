@@ -33,7 +33,7 @@ import static org.lwjgl.vulkan.VK13.*;
  */
 final class VkMeshPipeline implements AutoCloseable {
 
-	private static final int PUSH_BYTES = 104;
+	static final int PUSH_BYTES = 104;
 	static final int TASK_GROUP_SIZE = 32;
 	static final int DRAW_RECORD_BYTES = 12;
 	static final int REGION_RECORD_BYTES = 40;
