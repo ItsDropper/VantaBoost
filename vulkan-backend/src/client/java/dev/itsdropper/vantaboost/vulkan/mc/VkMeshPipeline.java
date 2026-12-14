@@ -83,12 +83,13 @@ final class VkMeshPipeline implements AutoCloseable {
 			layout(push_constant) uniform VeloPush { vec4 cullPlanes[6]; };
 			struct VeloTaskPayload {
 				uint drawIndices[32];
+				uint meshGroupOffsets[33];
 				uint visibleCount;
 				uint regionIndex;
 				int currentTime;
 			};
 			taskPayloadSharedEXT VeloTaskPayload veloPayload;
-			shared uint veloMaxMeshGroups;
+			shared uint veloMeshGroupCounts[32];
 			shared uint veloVisibleCount;
 			shared uint veloRegionVisible;
 			shared uint veloRegionIndex;
@@ -98,7 +99,6 @@ final class VkMeshPipeline implements AutoCloseable {
 			void main() {
 				uint lane = gl_LocalInvocationIndex;
 				if (lane == 0u) {
-					veloMaxMeshGroups = 0u;
 					veloVisibleCount = 0u;
 					RegionGroupCommand group = regionGroups[gl_WorkGroupID.x];
 					veloRegionIndex = group.regionIndex;
@@ -150,20 +150,25 @@ final class VkMeshPipeline implements AutoCloseable {
 				if (visible) {
 					uint compactSlot = atomicAdd(veloVisibleCount, 1u);
 					veloPayload.drawIndices[compactSlot] = drawIndex;
-					uint meshGroups = (command.indexCount + 251u) / 252u;
-					atomicMax(veloMaxMeshGroups, meshGroups);
+					veloMeshGroupCounts[compactSlot] = (command.indexCount + 251u) / 252u;
 				}
 				barrier();
 				if (lane == 0u) {
+					uint totalMeshGroups = 0u;
+					for (uint i = 0u; i < veloVisibleCount; i++) {
+						veloPayload.meshGroupOffsets[i] = totalMeshGroups;
+						totalMeshGroups += veloMeshGroupCounts[i];
+					}
+					veloPayload.meshGroupOffsets[veloVisibleCount] = totalMeshGroups;
 					veloPayload.visibleCount = veloVisibleCount;
 					veloPayload.regionIndex = veloRegionIndex;
 					veloPayload.currentTime = veloCurrentTime;
 				}
 				barrier();
 
-				// Compact visible sections before mesh dispatch. Fully/mostly occluded regions
-				// no longer launch empty mesh workgroups for the rejected lanes.
-				EmitMeshTasksEXT(veloVisibleCount * veloMaxMeshGroups, 1u, 1u);
+				// Prefix-sum each visible draw's exact mesh-workgroup count. This avoids
+				// launching the rectangular visibleCount * maxMeshGroups grid and its empty lanes.
+				EmitMeshTasksEXT(veloPayload.meshGroupOffsets[veloVisibleCount], 1u, 1u);
 			}
 			""";
 	}
@@ -249,8 +254,16 @@ final class VkMeshPipeline implements AutoCloseable {
 			""";
 		String main = """
 			void main() {
-				uint drawSlot = gl_WorkGroupID.x % veloPayload.visibleCount;
-				uint segment = gl_WorkGroupID.x / veloPayload.visibleCount;
+				uint taskIndex = gl_WorkGroupID.x;
+				uint low = 0u;
+				uint high = veloPayload.visibleCount;
+				while (low + 1u < high) {
+					uint middle = (low + high) >> 1u;
+					if (veloPayload.meshGroupOffsets[middle] <= taskIndex) low = middle;
+					else high = middle;
+				}
+				uint drawSlot = low;
+				uint segment = taskIndex - veloPayload.meshGroupOffsets[drawSlot];
 				uint drawIndex = veloPayload.drawIndices[drawSlot];
 				if (drawIndex == 0xffffffffu) {
 					SetMeshOutputsEXT(0u, 0u);
