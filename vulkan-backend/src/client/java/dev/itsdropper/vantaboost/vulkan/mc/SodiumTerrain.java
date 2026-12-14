@@ -410,7 +410,7 @@ public final class SodiumTerrain {
 					VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_SRC_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT, false);
 			VkCore.Buffer previous = regionTable;
 			if (previous != null) {
-				device.stream.copyBuffer(previous.handle(), 0, replacement.handle(), 0, regionTableBytes);
+				device.stream.copyBuffer(previous.handle(), 0, replacement.handle(), 0, regionTableBytes, true);
 			}
 			regionTable = replacement;
 			regionTableCapacity = capacity;
@@ -450,7 +450,7 @@ public final class SodiumTerrain {
 		VkCore.Buffer replacement = device.core.createBuffer(bytes,
 				VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_SRC_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT, false);
 		VkCore.Buffer previous = drawTable;
-		if (previous != null) device.stream.copyBuffer(previous.handle(), 0, replacement.handle(), 0, drawTableBytes);
+		if (previous != null) device.stream.copyBuffer(previous.handle(), 0, replacement.handle(), 0, drawTableBytes, true);
 		drawTable = replacement;
 		drawTableCapacity = capacity;
 		drawTableBytes = bytes;
