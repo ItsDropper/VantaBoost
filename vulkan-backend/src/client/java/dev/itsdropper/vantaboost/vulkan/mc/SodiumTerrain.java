@@ -876,7 +876,7 @@ public final class SodiumTerrain {
 		}
 		if (!terrain.projectionSet || !terrain.modelViewSet) return "terrain_matrices_not_ready";
 		if (terrain.meshTaskSource == null || terrain.meshVertexSource == null) return "mesh_shader_source_missing";
-		if (chunkStorage == null || chunkStorage.size <= 0) return "chunk_data_storage_missing";
+		if (chunkStorage == null || chunkStorage.size < 1024) return "chunk_data_storage_too_small";
 		if (!meshBatchWithinMeshDispatchLimits(terrain, elementCounts, count)) return "mesh_dispatch_limit_exceeded";
 		return null;
 	}
