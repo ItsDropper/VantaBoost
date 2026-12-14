@@ -19,6 +19,7 @@ final class TerrainDiagnostics {
 	private static long draws;
 	private static long meshBatches;
 	private static long indexedBatches;
+	private static volatile String lastMeshDispatch = "none";
 
 	private TerrainDiagnostics() {}
 
@@ -37,6 +38,20 @@ final class TerrainDiagnostics {
 			indexedBatches = 0;
 			REASONS.clear();
 		}
+	}
+
+	static void recordMeshDispatch(int firstGroup, int dispatchCount, int totalTaskGroups, long drawRange, long regionRange, long regionGroupRange) {
+		lastMeshDispatch = "firstTaskGroup=" + firstGroup + ", dispatchXYZ=" + dispatchCount + "x1x1"
+				+ ", totalTaskGroups=" + totalTaskGroups + ", drawBufferRange=" + drawRange
+				+ ", regionBufferRange=" + regionRange + ", regionGroupBufferRange=" + regionGroupRange;
+	}
+
+	static String lastMeshDispatch() {
+		return lastMeshDispatch;
+	}
+
+	static void deviceLost(String context) {
+		LOGGER.error("Vulkan DEVICE LOST: {}; last GPU mesh dispatch: {}", context, lastMeshDispatch);
 	}
 
 	static void failure(Throwable failure) {
