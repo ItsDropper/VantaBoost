@@ -153,6 +153,10 @@ final class VkHiZ implements AutoCloseable {
         sampler = createdSampler;
     }
 
+    static String computeShaderSource() {
+        return COMPUTE_SOURCE;
+    }
+
     static int mipCountFor(int width, int height) {
         if (width <= 0 || height <= 0) return 0;
         return 32 - Integer.numberOfLeadingZeros(Math.max(width, height));
