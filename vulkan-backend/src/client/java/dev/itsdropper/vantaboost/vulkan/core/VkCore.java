@@ -371,15 +371,17 @@ public final class VkCore implements AutoCloseable {
 		try (MemoryStack stack = stackPush()) {
 			IntBuffer count = stack.mallocInt(1);
 			vkEnumerateDeviceExtensionProperties(device, (String) null, count, null);
-			try (VkExtensionProperties.Buffer extensions = VkExtensionProperties.malloc(count.get(0), stack)) {
-				vkEnumerateDeviceExtensionProperties(device, (String) null, count, extensions);
-				for (VkExtensionProperties extension : extensions) {
-					if (extension.extensionNameString().equals(wanted)) {
-						return true;
-					}
+			// This buffer belongs to the MemoryStack. Do not close/free it: LWJGL's
+			// NativeResource.close() routes through MemoryUtil.memFree (jemalloc), which
+			// is only valid for heap allocations and crashes on stack memory.
+			VkExtensionProperties.Buffer extensions = VkExtensionProperties.malloc(count.get(0), stack);
+			vkEnumerateDeviceExtensionProperties(device, (String) null, count, extensions);
+			for (VkExtensionProperties extension : extensions) {
+				if (extension.extensionNameString().equals(wanted)) {
+					return true;
 				}
-				return false;
 			}
+			return false;
 		}
 	}
 
