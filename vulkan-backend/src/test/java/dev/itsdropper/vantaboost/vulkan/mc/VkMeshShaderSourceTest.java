@@ -118,7 +118,10 @@ class VkMeshShaderSourceTest {
         String meshSource = VkMeshPipeline.meshShaderSource(vertex, block);
         assertTrue(meshSource.contains("meshGroupOffsets[middle] <= taskIndex"));
         assertTrue(meshSource.contains("veloSourceVertices[i] = vertexIndex"));
-        assertTrue(meshSource.contains("uint vertexIndex = veloSourceVertices[i]"));
+        assertTrue(meshSource.contains("veloOccurrenceMap[i] = slot;"));
+        assertTrue(meshSource.contains("veloOccurrenceMap[i] = veloHashValues[veloOccurrenceMap[i]];"));
+        assertTrue(!meshSource.contains("veloSourceVertices"));
+        assertTrue(!meshSource.contains("uint key = veloHashKeys[slot]"));
         assertTrue(meshSource.contains("veloOccurrenceMap[primitive * 3u]"));
         try (ShaderCompiler compiler = new ShaderCompiler()) {
             ByteBuffer task = compiler.compileTask(VkMeshPipeline.taskShaderSource(), "vantaboost-terrain-task");
