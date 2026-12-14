@@ -741,6 +741,18 @@ A genuine in-tree Vulkan backend is not a small mixin optimization. It requires 
 
 
 
+
+### [VB-90-P6] Sodium upload and arena traffic instrumentation
+
+- Status: Implemented — CI pending; hardware capture required
+- Subsystem: Sodium buffer lifecycle and Vulkan staging/arena copies
+- Relevant source paths: `SodiumCommands.java` and `VkStream.java`
+- Mechanism: The stats-enabled report separates bytes submitted through Sodium upload paths, bytes copied into arena-backed buffers, and newly allocated arena storage (counts and bytes). Counters cover whole-buffer uploads, offset uploads, mapped-buffer unmaps, buffer copies, and arena allocations. The existing scratch-ring byte counter remains separate because it also includes non-Sodium metadata staging.
+- Purpose: Identify whether terrain rebuild spikes are dominated by CPU upload volume, GPU buffer-copy traffic, or arena growth/reallocation. This is diagnostic only and does not change allocation policy.
+- Expected effect: No direct FPS gain. Data will determine whether to pursue upload coalescing, arena growth policy, or persistent staging changes.
+- Benchmark plan: Capture counters and p95/p99 frame times while repeatedly moving through new terrain, then compare against a stationary warm scene. Run final acceptance measurements with stats disabled.
+- Benchmark results: None yet.
+
 ### [VB-90-P5] Terrain cache and dispatch workload counters
 
 - Status: Implemented — CI pending; hardware capture required
