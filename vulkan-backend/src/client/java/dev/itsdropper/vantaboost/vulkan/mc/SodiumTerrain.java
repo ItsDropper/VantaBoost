@@ -852,6 +852,27 @@ public final class SodiumTerrain {
 		return null;
 	}
 
+	private VkCommandBuffer beginTerrainRendering(VkStream stream, VkGpuTextureView color,
+			VkGpuTextureView[] extra, VkGpuTextureView depth) {
+		VkCommandBuffer commands = stream.beginRendering(color, extra, depth, false, 0, false, 1f);
+		if (epoch != stream.epoch || stream.boundBy != this) {
+			epoch = stream.epoch;
+			stream.boundBy = this;
+			boundPipeline = 0;
+			boundVertex = 0;
+			boundIndex = 0;
+			try (MemoryStack stack = stackPush()) {
+				VkViewport.Buffer viewport = VkViewport.calloc(1, stack);
+				viewport.get(0).width(color.getWidth(0)).height(color.getHeight(0)).maxDepth(1f);
+				vkCmdSetViewport(commands, 0, viewport);
+				VkRect2D.Buffer scissor = VkRect2D.calloc(1, stack);
+				scissor.get(0).extent().set(color.getWidth(0), color.getHeight(0));
+				vkCmdSetScissor(commands, 0, scissor);
+			}
+		}
+		return commands;
+	}
+
 	private void drawInternal(SodiumCommands commandList, SodiumTessellation tessellation, MultiDrawBatch batch,
 			GlIndexType indexType) {
 		Terrain terrain = active;
@@ -887,23 +908,8 @@ public final class SodiumTerrain {
 		}
 		if (extra != null) flushMeshBatch();
 		else flushMeshBatchUnlessTarget(color, depth);
-		VkCommandBuffer commands = stream.beginRendering(color, extra, depth, false, 0, false, 1f);
+		VkCommandBuffer commands = beginTerrainRendering(stream, color, extra, depth);
 		stream.statDraws++;
-		if (epoch != stream.epoch || stream.boundBy != this) {
-			epoch = stream.epoch;
-			stream.boundBy = this;
-			boundPipeline = 0;
-			boundVertex = 0;
-			boundIndex = 0;
-			try (MemoryStack stack = stackPush()) {
-				VkViewport.Buffer viewport = VkViewport.calloc(1, stack);
-				viewport.get(0).width(color.getWidth(0)).height(color.getHeight(0)).maxDepth(1f);
-				vkCmdSetViewport(commands, 0, viewport);
-				VkRect2D.Buffer scissor = VkRect2D.calloc(1, stack);
-				scissor.get(0).extent().set(color.getWidth(0), color.getHeight(0));
-				vkCmdSetScissor(commands, 0, scissor);
-			}
-		}
 		long pipeline = terrain.pipeline.variant(colorKey, formats, depth == null ? 0 : depth.texture().image.format());
 		if (terrain.dirty || globalsOwner != terrain || globalsSubmission != stream.serial()) {
 			int size = terrain.data.capacity();
@@ -990,7 +996,7 @@ public final class SodiumTerrain {
 				}
 				if (terrain.meshPipeline != null) {
 					if (drawSlot >= 0) {
-						if (!stream.isRendering()) commands = stream.beginRendering(color, extra, depth, false, 0, false, 1f);
+						if (!stream.isRendering()) commands = beginTerrainRendering(stream, color, extra, depth);
 						queueMeshDraw(commands, terrain.meshPipeline,
 								globalsBuffer, globalsOffset, terrain.data.capacity(),
 								terrain.blocks, terrain.light, drawSlot, region.id, currentTime,
@@ -1005,7 +1011,7 @@ public final class SodiumTerrain {
 			}
 		}
 		// Table growth and uploads use transfer commands; resume dynamic rendering before graphics work.
-		if (!stream.isRendering()) commands = stream.beginRendering(color, extra, depth, false, 0, false, 1f);
+		if (!stream.isRendering()) commands = beginTerrainRendering(stream, color, extra, depth);
 		TerrainDiagnostics.record("indexed", meshFallbackReason == null ? "indexed_path_selected" : meshFallbackReason, count);
 		// The mesh path above does not need the conventional graphics descriptors or vertex/index bindings.
 		if (pipeline != boundPipeline) {
