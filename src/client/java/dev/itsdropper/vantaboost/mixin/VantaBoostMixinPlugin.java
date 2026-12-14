@@ -5,16 +5,20 @@ import dev.itsdropper.vantaboost.optimization.occlusion.OcclusionFeaturePolicy;
 import org.objectweb.asm.tree.ClassNode;
 import org.spongepowered.asm.mixin.extensibility.IMixinConfigPlugin;
 import org.spongepowered.asm.mixin.extensibility.IMixinInfo;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 import java.util.List;
 import java.util.Set;
 
 /**
- * Applies optional optimization, diagnostic, and CI-only mixins only when
- * their corresponding startup flags are enabled. Disabled features therefore
- * add no wrappers or instrumentation to normal rendering and tick paths.
+ * Applies default-on conservative optimizations and opt-in diagnostics at startup.
+ * Force-disabled features add no wrappers to normal rendering and tick paths.
  */
 public final class VantaBoostMixinPlugin implements IMixinConfigPlugin {
+    private static final Logger LOGGER = LoggerFactory.getLogger("vantaboost");
+    private boolean entityOcclusionEnabled;
+    private boolean blockEntityOcclusionEnabled;
     private static final String PARTICLE_PROFILER_PROPERTY =
             "vantaboost.profileParticleExtraction";
     private static final String CI_SMOKE_PROPERTY = "vantaboost.ciSmoke";
@@ -47,6 +51,12 @@ public final class VantaBoostMixinPlugin implements IMixinConfigPlugin {
 
     @Override
     public void onLoad(String mixinPackage) {
+        entityOcclusionEnabled = isEnabled(ENTITY_OCCLUSION_PROPERTY, DISABLE_ENTITY_OCCLUSION_PROPERTY);
+        blockEntityOcclusionEnabled = isEnabled(BLOCK_ENTITY_OCCLUSION_PROPERTY, DISABLE_BLOCK_ENTITY_OCCLUSION_PROPERTY);
+        LOGGER.info("Startup optimization mixins: entity occlusion={}, block-entity occlusion={}, particle diagnostics={}",
+                entityOcclusionEnabled ? "enabled" : "disabled",
+                blockEntityOcclusionEnabled ? "enabled" : "disabled",
+                Boolean.getBoolean(PARTICLE_PROFILER_PROPERTY) ? "enabled" : "disabled");
     }
 
     @Override
@@ -64,14 +74,13 @@ public final class VantaBoostMixinPlugin implements IMixinConfigPlugin {
             return Boolean.getBoolean(PARTICLE_PROFILER_PROPERTY);
         }
         if (ENTITY_OCCLUSION_MIXINS.contains(mixinClassName)) {
-            return isEnabled(ENTITY_OCCLUSION_PROPERTY, DISABLE_ENTITY_OCCLUSION_PROPERTY);
+            return entityOcclusionEnabled;
         }
         if (BLOCK_ENTITY_OCCLUSION_MIXINS.contains(mixinClassName)) {
-            return isEnabled(BLOCK_ENTITY_OCCLUSION_PROPERTY, DISABLE_BLOCK_ENTITY_OCCLUSION_PROPERTY);
+            return blockEntityOcclusionEnabled;
         }
         if (CLIENT_LEVEL_OCCLUSION_MIXIN.equals(mixinClassName)) {
-            return isEnabled(ENTITY_OCCLUSION_PROPERTY, DISABLE_ENTITY_OCCLUSION_PROPERTY)
-                    || isEnabled(BLOCK_ENTITY_OCCLUSION_PROPERTY, DISABLE_BLOCK_ENTITY_OCCLUSION_PROPERTY);
+            return entityOcclusionEnabled || blockEntityOcclusionEnabled;
         }
         return true;
     }
