@@ -344,7 +344,6 @@ public final class SodiumTerrain {
 	private int pendingEntries;
 	private int pendingDrawRecords;
 	private int pendingTaskGroupCount;
-	private int pendingCurrentTime;
 	private boolean pendingHizEnabled;
 	private boolean hizCapturePending;
 	private boolean frameStartPending = true;
@@ -380,7 +379,7 @@ public final class SodiumTerrain {
 				hizParams.buffer, hizParams.offset, 80,
 				hiz == null ? pendingLight.view().sampled : hiz.view(),
 				hiz == null ? pendingLight.sampler().handle : hiz.sampler(),
-				pendingProjection, pendingModelView, pendingCurrentTime, pendingTaskGroupCount);
+				pendingProjection, pendingModelView, pendingTaskGroupCount);
 		device.stream.statDraws -= pendingEntries - 1;
 		device.stream.recordMeshBatch(pendingEntries, pendingDrawRecords, pendingTaskGroupCount);
 		pendingEntries = 0;
@@ -567,7 +566,6 @@ public final class SodiumTerrain {
 				&& pendingGlobalsRange == globalsRange && pendingBlocks == blocks && pendingLight == light
 				&& pendingColor == color && pendingDepth == depth
 				&& pendingProjection.equals(projection) && pendingModelView.equals(modelView)
-				&& pendingCurrentTime == currentTime
 				&& pendingRegionBytes + (long) taskGroups * VkMeshPipeline.REGION_GROUP_RECORD_BYTES <= maxStorage;
 		if (pendingEntries != 0 && !compatible) flushMeshBatch();
 		if (pendingEntries == 0) {
@@ -580,7 +578,6 @@ public final class SodiumTerrain {
 			pendingLight = light;
 			pendingProjection.set(projection);
 			pendingModelView.set(modelView);
-			pendingCurrentTime = currentTime;
 			pendingHizEnabled = useHiz;
 			pendingColor = color;
 			pendingDepth = depth;
@@ -604,6 +601,7 @@ public final class SodiumTerrain {
 			}
 			MemoryUtil.memPutInt(at, regionId);
 			MemoryUtil.memPutInt(at + 4, firstDraw | (groupDrawCount - 1));
+			MemoryUtil.memPutInt(at + 8, currentTime);
 		}
 		pendingEntries++;
 		pendingDrawRecords += count;
