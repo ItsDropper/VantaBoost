@@ -430,6 +430,9 @@ public final class SodiumTerrain {
 			MemoryUtil.memPutFloat(at + 28, entry.y);
 			MemoryUtil.memPutFloat(at + 32, entry.z);
 			MemoryUtil.memPutInt(at + 36, 0);
+			MemoryUtil.memPutLong(at + 40, entry.vertexSize);
+			MemoryUtil.memPutLong(at + 48, entry.indexSize);
+			MemoryUtil.memPutLong(at + 56, entry.chunkSize);
 			device.stream.copyBuffer(upload.buffer, upload.offset, regionTable.handle(),
 					(long) entry.id * VkMeshPipeline.REGION_RECORD_BYTES, VkMeshPipeline.REGION_RECORD_BYTES);
 			entry.uploaded = true;
