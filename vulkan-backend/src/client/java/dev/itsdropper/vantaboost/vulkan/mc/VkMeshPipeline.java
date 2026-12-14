@@ -33,7 +33,7 @@ import static org.lwjgl.vulkan.VK13.*;
  */
 final class VkMeshPipeline implements AutoCloseable {
 
-	private static final int PUSH_BYTES = 100;
+	private static final int PUSH_BYTES = 104;
 	static final int TASK_GROUP_SIZE = 32;
 	static final int DRAW_RECORD_BYTES = 12;
 	static final int REGION_RECORD_BYTES = 40;
@@ -151,7 +151,7 @@ final class VkMeshPipeline implements AutoCloseable {
 				uint lane = gl_LocalInvocationIndex;
 				if (lane == 0u) {
 					veloVisibleCount = 0u;
-					RegionGroupCommand group = regionGroups[gl_WorkGroupID.x];
+					RegionGroupCommand group = regionGroups[gl_WorkGroupID.x + veloPush.taskGroupBase];
 					veloRegionIndex = group.regionIndex;
 					veloFirstDraw = group.firstDrawAndCount & ~31u;
 					veloDrawCount = (group.firstDrawAndCount & 31u) + 1u;
@@ -592,6 +592,9 @@ final class VkMeshPipeline implements AutoCloseable {
 			vkCmdPushDescriptorSetKHR(commands, VK_PIPELINE_BIND_POINT_GRAPHICS, layout, 0, writes);
 
 			clip.set(projection).mul(modelView);
+			if (taskGroupCount < 0 || (long) taskGroupCount * REGION_GROUP_RECORD_BYTES > regionGroupRange) {
+				throw new IllegalArgumentException("Terrain task dispatch exceeds its region-group descriptor range");
+			}
 			ByteBuffer push = stack.calloc(PUSH_BYTES).order(ByteOrder.nativeOrder());
 			plane(push, 0, clip.m03() + clip.m00(), clip.m13() + clip.m10(), clip.m23() + clip.m20(), clip.m33() + clip.m30());
 			plane(push, 1, clip.m03() - clip.m00(), clip.m13() - clip.m10(), clip.m23() - clip.m20(), clip.m33() - clip.m30());
@@ -600,10 +603,16 @@ final class VkMeshPipeline implements AutoCloseable {
 			plane(push, 4, clip.m02(), clip.m12(), clip.m22(), clip.m32());
 			plane(push, 5, clip.m03() - clip.m02(), clip.m13() - clip.m12(), clip.m23() - clip.m22(), clip.m33() - clip.m32());
 			push.putInt(96, currentTime);
-			vkCmdPushConstants(commands, layout, VK_SHADER_STAGE_TASK_BIT_EXT | VK_SHADER_STAGE_MESH_BIT_EXT, 0, push);
+			vkCmdBindPipeline(commands, VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline);
+			int dispatchLimit = core.maxTaskWorkGroupDispatch;
+			for (int firstGroup = 0; firstGroup < taskGroupCount; ) {
+				int dispatchCount = Math.min(dispatchLimit, taskGroupCount - firstGroup);
+				push.putInt(100, firstGroup);
+				vkCmdPushConstants(commands, layout, VK_SHADER_STAGE_TASK_BIT_EXT | VK_SHADER_STAGE_MESH_BIT_EXT, 0, push);
+				vkCmdDrawMeshTasksEXT(commands, dispatchCount, 1, 1);
+				firstGroup += dispatchCount;
+			}
 		}
-		vkCmdBindPipeline(commands, VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline);
-		vkCmdDrawMeshTasksEXT(commands, taskGroupCount, 1, 1);
 	}
 
 	private static void plane(ByteBuffer target, int index, float x, float y, float z, float w) {
