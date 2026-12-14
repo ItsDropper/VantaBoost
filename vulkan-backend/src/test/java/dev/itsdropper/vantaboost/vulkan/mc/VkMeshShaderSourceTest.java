@@ -44,6 +44,9 @@ class VkMeshShaderSourceTest {
 		assertTrue(task.contains("veloCurrentTime = veloPush.currentTime"));
         assertTrue(task.contains("veloPayload.meshGroupOffsets[i] = totalMeshGroups"));
         assertTrue(task.contains("hizOccluded(sectionLower, sectionUpper)"));
+        assertTrue(task.contains("vec4 clipExtent = abs(veloHiZ.viewProjection) * vec4(extent, 0.0)"));
+        assertTrue(task.contains("float nearestDepth = clipMin.z / clipMax.w"));
+        assertTrue(!task.contains("for (uint corner = 0u; corner < 8u; corner++)"));
         assertTrue(task.contains("binding = 10"));
         assertTrue(task.contains("EmitMeshTasksEXT(veloPayload.meshGroupOffsets[veloVisibleCount], 1u, 1u)"));
         assertTrue(!task.contains("veloVisibleCount * veloMaxMeshGroups"));
