@@ -36,7 +36,7 @@ final class VkMeshPipeline implements AutoCloseable {
 	static final int PUSH_BYTES = 100;
 	static final int TASK_GROUP_SIZE = 32;
 	static final int DRAW_RECORD_BYTES = 12;
-	static final int REGION_RECORD_BYTES = 40;
+	static final int REGION_RECORD_BYTES = 64;
 	static final int REGION_GROUP_RECORD_BYTES = 12;
 	static final int MAX_DRAWS_PER_REGION = 256;
 
@@ -78,6 +78,9 @@ final class VkMeshPipeline implements AutoCloseable {
 				float regionY;
 				float regionZ;
 				uint reserved;
+				uint64_t vertexSize;
+				uint64_t indexSize;
+				uint64_t chunkSize;
 			};
 			struct RegionGroupCommand { uint regionIndex; uint firstDrawAndCount; int currentTime; };
 			layout(set = 0, binding = 6, std430) readonly buffer DrawData { DrawCommand drawCommands[]; };
@@ -98,6 +101,7 @@ final class VkMeshPipeline implements AutoCloseable {
 			taskPayloadSharedEXT VeloTaskPayload veloPayload;
 			shared uint veloMeshGroupCounts[32];
 			shared uint veloVisibleCount;
+			shared uint veloInvalidDraw;
 			shared uint veloRegionVisible;
 			shared uint veloRegionIndex;
 			shared uint veloFirstDraw;
@@ -172,16 +176,9 @@ final class VkMeshPipeline implements AutoCloseable {
 					veloFirstDraw = group.firstDrawAndCount & ~31u;
 					veloDrawCount = (group.firstDrawAndCount & 31u) + 1u;
 					veloCurrentTime = group.currentTime;
-					// Sodium's region is 8x4x8 sections: 128x64x128 blocks.
-					// regionX/Y/Z are the region origin relative to the integer camera
-					// position, matching the offset added by Sodium's terrain vertex shader.
-					// Inflate by half a block so boundary geometry cannot be clipped.
-					RegionCommand region = regionCommands[veloRegionIndex];
-					vec3 regionLower = vec3(region.regionX, region.regionY, region.regionZ) - vec3(0.5);
-					vec3 regionUpper = regionLower + vec3(129.0, 65.0, 129.0);
-					bool regionVisible = regionInsideFrustum(regionLower, regionUpper);
-					if (regionVisible && hizOccluded(regionLower, regionUpper)) regionVisible = false;
-					veloRegionVisible = regionVisible ? 1u : 0u;
+					// Fail open while validating generated geometry. Culling is restored only
+					// after the bounds and depth-pyramid paths are independently verified.
+					veloRegionVisible = veloRegionIndex < uint(regionCommands.length()) ? 1u : 0u;
 				}
 				barrier();
 
@@ -189,10 +186,16 @@ final class VkMeshPipeline implements AutoCloseable {
 				bool visible = veloRegionVisible != 0u && lane < veloDrawCount;
 				DrawCommand command;
 				RegionCommand region;
+				if (visible) visible = drawIndex < uint(drawCommands.length());
 				if (visible) {
 					command = drawCommands[drawIndex];
 					region = regionCommands[veloRegionIndex];
-					visible = command.indexCount >= 3u && region.vertexAddress != 0ul && region.indexAddress != 0ul;
+					uint64_t indexEnd = uint64_t(command.firstIndex) + uint64_t(command.indexCount);
+					visible = command.indexCount >= 6u && (command.indexCount % 6u) == 0u
+							&& region.vertexAddress != 0ul && region.indexAddress != 0ul && region.chunkAddress != 0ul
+							&& region.vertexSize >= 20ul && region.indexSize >= 4ul && region.chunkSize > 0ul
+							&& (region.vertexAddress & 3ul) == 0ul && (region.indexAddress & 3ul) == 0ul
+							&& indexEnd <= region.indexSize / 4ul;
 				}
 				// Sodium's compact draw records do not carry section coordinates yet.
 				// Keep section-level rejection fail-open; the region tests above are conservative.
@@ -279,6 +282,9 @@ final class VkMeshPipeline implements AutoCloseable {
 				float regionY;
 				float regionZ;
 				uint reserved;
+				uint64_t vertexSize;
+				uint64_t indexSize;
+				uint64_t chunkSize;
 			};
 			layout(set = 0, binding = 6, std430) readonly buffer DrawData { DrawCommand drawCommands[]; };
 			layout(set = 0, binding = 7, std430) readonly buffer RegionData { RegionCommand regionCommands[]; };
@@ -322,11 +328,8 @@ final class VkMeshPipeline implements AutoCloseable {
 					return;
 				}
 				uint segmentIndexCount = min(252u, draw.indexCount - firstIndex);
-				// Sodium's shared quad index buffer emits {0,1,2, 2,3,0}.
-				// Keep the four source vertices and rebuild the two triangles,
-				// preserving the indexed path's exact winding without running
-				// the vertex shader twice for the shared diagonal vertices.
-				if (segmentIndexCount < 6u || (segmentIndexCount % 6u) != 0u) {
+				if (segmentIndexCount < 6u || (segmentIndexCount % 6u) != 0u
+						|| uint64_t(draw.firstIndex) + uint64_t(firstIndex) + uint64_t(segmentIndexCount) > drawRegion.indexSize / 4ul) {
 					SetMeshOutputsEXT(0u, 0u);
 					return;
 				}
@@ -337,6 +340,35 @@ final class VkMeshPipeline implements AutoCloseable {
 				IndexData indices = IndexData(drawRegion.indexAddress);
 				ChunkDataRef chunkData = ChunkDataRef(drawRegion.chunkAddress);
 
+				// Validate source indices before fetching any vertex. One invalid quad
+				// rejects this workgroup rather than reading outside a Sodium allocation.
+				if (gl_LocalInvocationIndex == 0u) veloInvalidDraw = 0u;
+				barrier();
+				for (uint quad = gl_LocalInvocationIndex; quad < quadCount; quad += gl_WorkGroupSize.x) {
+					uint indexBase = draw.firstIndex + firstIndex + quad * 6u;
+					uint i0 = indices.indexWords[indexBase + 0u];
+					uint i1 = indices.indexWords[indexBase + 1u];
+					uint i2 = indices.indexWords[indexBase + 2u];
+					uint i3 = indices.indexWords[indexBase + 3u];
+					uint i4 = indices.indexWords[indexBase + 4u];
+					uint i5 = indices.indexWords[indexBase + 5u];
+					int64_t v0 = int64_t(i0) + int64_t(draw.vertexOffset);
+					int64_t v1 = int64_t(i1) + int64_t(draw.vertexOffset);
+					int64_t v2 = int64_t(i2) + int64_t(draw.vertexOffset);
+					int64_t v3 = int64_t(i4) + int64_t(draw.vertexOffset);
+					int64_t vertexLimit = int64_t(drawRegion.vertexSize / 20ul);
+					bool validQuad = i3 == i2 && i5 == i0
+							&& v0 >= 0l && v0 < vertexLimit
+							&& v1 >= 0l && v1 < vertexLimit
+							&& v2 >= 0l && v2 < vertexLimit
+							&& v3 >= 0l && v3 < vertexLimit;
+					if (!validQuad) atomicOr(veloInvalidDraw, 1u);
+				}
+				barrier();
+				if (veloInvalidDraw != 0u) {
+					SetMeshOutputsEXT(0u, 0u);
+					return;
+				}
 				SetMeshOutputsEXT(vertexCount, primitiveCount);
 				barrier();
 				for (uint quad = gl_LocalInvocationIndex; quad < quadCount; quad += gl_WorkGroupSize.x) {
