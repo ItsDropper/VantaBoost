@@ -45,6 +45,7 @@ public final class VkGpuDevice implements GpuDevice {
 	final VkTimerPool profileTimers;
 	private final VkCommandEncoderImpl encoder;
 	private SodiumTerrain terrain;
+	private SodiumCommands sodiumCommands;
 	private VkHiZ hiz;
 	private boolean hizInitializationFailed;
 	private final java.util.HashMap<String, VkSlot> slots = new java.util.HashMap<>();
@@ -432,6 +433,10 @@ public final class VkGpuDevice implements GpuDevice {
 		vkDeviceWaitIdle(core.device);
 		if (terrain != null) {
 			terrain.close();
+		}
+		if (sodiumCommands != null) {
+			sodiumCommands.closeDevice();
+			sodiumCommands = null;
 		}
 		if (hiz != null) {
 			hiz.close();
