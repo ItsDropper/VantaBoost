@@ -21,11 +21,12 @@ class VkMeshShaderSourceTest {
     void experimentalMeshTerrainRequiresNewExplicitOptIn() {
         Properties legacyForcedConfig = new Properties();
         legacyForcedConfig.setProperty("gpuMeshPath", "true");
+        legacyForcedConfig.setProperty("gpuMeshPathExperimental", "true");
         assertTrue(!VantaBoostSettings.readGpuMeshPath(legacyForcedConfig),
-                "legacy forced-enable config must not reactivate the unvalidated mesh path");
+                "legacy forced-enable configs must not reactivate the old mesh path");
 
         Properties optedInConfig = new Properties();
-        optedInConfig.setProperty("gpuMeshPathExperimental", "true");
+        optedInConfig.setProperty("gpuMeshPathQuadExpansion", "true");
         assertTrue(VantaBoostSettings.readGpuMeshPath(optedInConfig));
 
         assertTrue(!VantaBoostSettings.readGpuMeshPath(new Properties()),
