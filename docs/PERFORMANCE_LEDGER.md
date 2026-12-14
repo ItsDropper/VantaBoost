@@ -742,6 +742,19 @@ A genuine in-tree Vulkan backend is not a small mixin optimization. It requires 
 
 
 
+
+### [VB-90-P7] Isolate whole-frame timestamps from pass profiling
+
+- Status: Implemented — CI pending; hardware capture required
+- Subsystem: Vulkan timestamp query management
+- Relevant source paths: `VkTimerPool.java`, `VkGpuDevice.java`, `VkPresenter.java`, and `VkStream.java`
+- Root cause: Whole-frame GPU timing and per-rendering/per-compute diagnostic samples shared one 256-pair query pool. A busy frame with many rendering instances could exhaust the pool before old profiling samples completed, causing later diagnostic samples to be dropped and potentially starving the frame timer.
+- Mechanism: `VkTimerPool` now accepts an explicit pair capacity. Whole-frame timing retains its own 256-pair pool, while pass profiling uses a separate 2,048-pair pool. Both pools are destroyed after presenter shutdown and device idle.
+- Expected effect: No direct FPS gain. It prevents diagnostic query pressure from corrupting whole-frame timing and reduces missing pass samples in stats-enabled captures. The larger pool consumes additional query-pool resources only while the Vulkan backend is active.
+- Correctness constraints: Never reset/reuse a query slot before its submission serial completes; keep frame and profile query ownership separate; destroy pools only after device work has completed; keep stats-disabled behavior free of extra timestamp commands.
+- Validation plan: Gradle build/tests and client smoke tests; on hardware compare completed sample counts against rendering/compute pass counts under stats-enabled workloads with many passes. Verify frame timer sample completion remains stable.
+- Benchmark results: None yet. No FPS improvement is claimed.
+
 ### [VB-90-P6] Sodium upload and arena traffic instrumentation
 
 - Status: Implemented — CI pending; hardware capture required
