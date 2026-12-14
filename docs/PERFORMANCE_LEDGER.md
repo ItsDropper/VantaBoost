@@ -1,3 +1,19 @@
+### [VB-90-P15] Same-frame conservative hierarchical Z occlusion for later opaque terrain passes
+
+- Status: Implemented — Gradle, shader-compilation, and client smoke-test validation pending; target-GPU validation required
+- Target Minecraft version: 1.21.11 with Sodium 0.8.12
+- Subsystem: Vulkan terrain task-shader culling and compute depth-pyramid generation
+- Relevant source paths: `VkHiZ.java`, `VkMeshPipeline.java`, `SodiumTerrain.java`, and `VkGpuDevice.java`
+- Design: Build a depth pyramid from the first depth-writing opaque Sodium terrain pass, immediately after that pass ends and before the next opaque pass starts. Use it only for subsequent opaque terrain passes in the same frame. This avoids previous-frame reprojection and avoids using entities or translucent objects as occluders. The first opaque pass and all translucent passes remain uncullled by Hi-Z.
+- Pyramid: A compute shader copies/downsamples the D32 depth attachment into an R32_SFLOAT storage+sampled image whose base level is half resolution. Every mip stores the maximum (farthest) standard-Z depth in its covered source footprint. Odd source dimensions are fully covered by extending the final destination texel's reduction range; no edge pixels are dropped. Half-resolution base level reduces pyramid bandwidth and memory.
+- Culling: The task shader projects all eight corners of the conservative section AABB with the same frame's view-projection matrix. It fails open if the bounds cross the near plane, leave the viewport, or cover too many Hi-Z texels. It samples every texel in the selected mip rectangle and rejects a section only when its nearest possible depth is farther than the maximum occluder depth plus a small bias. Clear-depth texels therefore prevent occlusion.
+- Safety gates: Requires D32_SFLOAT depth, R32_SFLOAT storage+sampling support, a depth-writing LESS/LESS_EQUAL opaque pass, no shader-pack override or shadow pass, identical depth target and camera matrices, and unchanged terrain-region generation. State is invalidated at frame end and on unsupported/transparent paths. Unsupported formats or unavailable compute support retain frustum-only culling.
+- Synchronization: Ends dynamic rendering before sampling the depth attachment; barriers depth writes to compute sampled reads, orders each compute mip write before the next mip read, and publishes the completed pyramid to later task-shader sampling. All images remain in GENERAL, matching the backend's existing image-layout convention.
+- Expected effect: Can remove later opaque terrain section work hidden behind geometry from the first opaque pass, especially for cutout layers behind solid terrain. It does not accelerate the first opaque pass and may be unprofitable in scenes with little overdraw or few later opaque draws.
+- Validation plan: Compile the compute/task/mesh shaders; run Gradle tests and client mixin smoke tests; enable Vulkan synchronization validation; inspect rendered output while moving across chunk boundaries and changing render targets; measure pyramid GPU time, task-shader time, p95/p99 frame times, and the number of rejected sections on dense terrain. Compare against identical frustum-only runs.
+- Benchmark results: None yet. No FPS gain is claimed.
+- Rollback condition: Revert or keep disabled if Vulkan validation reports image hazards, any visible section disappears, or repeated target-hardware runs regress p95/p99 frame time.
+
 ### [VB-90-P14] Reuse sufficiently large Sodium arena allocations
 
 - Status: Implemented — CI validation pending; runtime workload validation required
