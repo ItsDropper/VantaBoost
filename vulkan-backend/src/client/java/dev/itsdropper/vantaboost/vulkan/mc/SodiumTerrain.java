@@ -135,6 +135,7 @@ public final class SodiumTerrain {
 		String meshFragmentSource;
 		VkMeshPipeline meshPipeline;
 		boolean meshFailed;
+		boolean meshLimitFallbackLogged;
 		int meshColorFormat;
 		int meshDepthFormat;
 		VkGpuTextureView color;
@@ -509,6 +510,29 @@ public final class SodiumTerrain {
 		if (previousSlot >= 0) device.stream.defer(() -> freeDrawSlots.addLast(previousSlot));
 		device.stream.recordPersistentDraw(false);
 		return slot;
+	}
+
+	private boolean meshBatchWithinMeshDispatchLimits(Terrain terrain, long elementCounts, int count) {
+		int limit = device.core.maxMeshWorkGroupDispatch;
+		for (int firstDraw = 0; firstDraw < count; firstDraw += VkMeshPipeline.TASK_GROUP_SIZE) {
+			long emittedGroups = 0;
+			int endDraw = Math.min(count, firstDraw + VkMeshPipeline.TASK_GROUP_SIZE);
+			for (int draw = firstDraw; draw < endDraw; draw++) {
+				long indexCount = MemoryUtil.memGetInt(elementCounts + (long) draw * Integer.BYTES) & 0xFFFFFFFFL;
+				long meshGroups = VkMeshPipeline.meshWorkGroupCount(indexCount);
+				if (meshGroups > limit - emittedGroups) {
+					if (!terrain.meshLimitFallbackLogged) {
+						org.slf4j.LoggerFactory.getLogger("vantaboost-vulkan").warn(
+								"GPU-driven terrain batch needs more than the device's {} mesh workgroups in one task group; using Sodium's indexed path for this pass",
+								limit);
+						terrain.meshLimitFallbackLogged = true;
+					}
+					return false;
+				}
+				emittedGroups += meshGroups;
+			}
+		}
+		return true;
 	}
 
 	private void retireRegion(TerrainRegionRegistry.Entry entry) {
@@ -893,7 +917,8 @@ public final class SodiumTerrain {
 				&& device.core.bufferDeviceAddress && vertexAddress != 0 && indexAddress != 0 && chunkAddress != 0
 				&& terrain.vertexStride == 20 && terrain.projectionSet && terrain.modelViewSet
 				&& terrain.meshTaskSource != null && terrain.meshVertexSource != null
-				&& chunkStorage != null && chunkStorage.size > 0) {
+				&& chunkStorage != null && chunkStorage.size > 0
+				&& meshBatchWithinMeshDispatchLimits(terrain, elementCounts, count)) {
 			TerrainRegionRegistry.Entry region = regions.upsert(tessellation,
 					MemoryUtil.memGetFloat(terrain.push), MemoryUtil.memGetFloat(terrain.push + 4),
 					MemoryUtil.memGetFloat(terrain.push + 8),
