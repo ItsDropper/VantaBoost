@@ -840,6 +840,7 @@ public final class SodiumTerrain {
 		if (!VantaBoostSettings.gpuMeshPath()) return "gpu_mesh_path_disabled";
 		if (!device.core.meshShader) return "mesh_shader_feature_unavailable";
 		if (!device.core.taskShader) return "task_shader_feature_unavailable";
+		if (!device.core.meshShaderLimitsSupported) return "mesh_shader_device_limits_unsupported";
 		if (!device.core.bufferDeviceAddress) return "buffer_device_address_unavailable";
 		if (vertexAddress == 0 || indexAddress == 0 || chunkAddress == 0) return "zero_device_address";
 		if (terrain.vertexStride != 20) return "unsupported_vertex_stride_" + terrain.vertexStride;
