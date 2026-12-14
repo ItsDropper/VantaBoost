@@ -78,6 +78,7 @@ public final class VantaBoostMixinPlugin implements IMixinConfigPlugin {
 
     private static boolean isEnabled(String enabledProperty, String disabledProperty) {
         return OcclusionFeaturePolicy.isEnabled(
+                true,
                 Boolean.getBoolean(enabledProperty),
                 Boolean.getBoolean(disabledProperty));
     }
