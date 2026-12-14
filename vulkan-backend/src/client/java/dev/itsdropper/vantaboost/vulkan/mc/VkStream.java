@@ -30,6 +30,9 @@ final class VkStream {
 	}
 
 	private static final long BLOCK_SIZE = 4L << 20;
+	private static final long MAX_POOLED_OVERSIZED_BLOCK_SIZE = 64L << 20;
+	private static final long MAX_POOLED_OVERSIZED_BYTES = 64L << 20;
+	private static final int MAX_POOLED_OVERSIZED_BLOCKS = 4;
 	static final long RENDER_SOURCE_STAGES = VK_PIPELINE_STAGE_2_ALL_GRAPHICS_BIT | VK_PIPELINE_STAGE_2_ALL_TRANSFER_BIT;
 	static final int RING_USAGE = VK_BUFFER_USAGE_VERTEX_BUFFER_BIT | VK_BUFFER_USAGE_INDEX_BUFFER_BIT
 			| VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT | VK_BUFFER_USAGE_UNIFORM_TEXEL_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_SRC_BIT
@@ -504,6 +507,7 @@ final class VkStream {
 		private final ArrayDeque<Block> retired = new ArrayDeque<>();
 		/** Oversized one-shot allocations, kept until their submission completes and pooled for later bursts. */
 		private final ArrayDeque<Block> oversized = new ArrayDeque<>();
+		private long oversizedBytes;
 
 		private Ring(boolean onCard) {
 			this.onCard = onCard;
@@ -517,6 +521,14 @@ final class VkStream {
 			statUploadBytes += size;
 			long aligned = (size + alignment - 1) / alignment * alignment;
 			if (aligned > BLOCK_SIZE) {
+				if (aligned > MAX_POOLED_OVERSIZED_BLOCK_SIZE) {
+					VkCore.Buffer own = buffer(aligned);
+					defer(() -> core.destroy(own));
+					slice.buffer = own.handle();
+					slice.offset = 0;
+					slice.address = own.mapped();
+					return slice;
+				}
 				Block own = null;
 				for (var iterator = oversized.iterator(); iterator.hasNext();) {
 					Block candidate = iterator.next();
@@ -530,6 +542,7 @@ final class VkStream {
 					own = new Block();
 					own.buffer = buffer(aligned);
 					own.capacity = aligned;
+					oversizedBytes += aligned;
 				}
 				own.used = aligned;
 				own.serial = serial;
@@ -574,8 +587,11 @@ final class VkStream {
 			while (retired.size() > 8 && retired.peekFirst().serial <= completed) {
 				core.destroy(retired.removeFirst().buffer);
 			}
-			while (oversized.size() > 8 && oversized.peekFirst().serial <= completed) {
-				core.destroy(oversized.removeFirst().buffer);
+			while ((oversized.size() > MAX_POOLED_OVERSIZED_BLOCKS || oversizedBytes > MAX_POOLED_OVERSIZED_BYTES)
+					&& oversized.peekFirst().serial <= completed) {
+				Block old = oversized.removeFirst();
+				oversizedBytes -= old.capacity;
+				core.destroy(old.buffer);
 			}
 		}
 
@@ -588,6 +604,7 @@ final class VkStream {
 				core.destroy(old.buffer);
 			}
 			oversized.clear();
+			oversizedBytes = 0;
 			if (block != null) {
 				core.destroy(block.buffer);
 				block = null;
