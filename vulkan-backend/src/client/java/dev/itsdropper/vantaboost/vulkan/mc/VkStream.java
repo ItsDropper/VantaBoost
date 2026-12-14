@@ -105,11 +105,16 @@ final class VkStream {
 	long statBufferAllocationBytes;
 	int statBufferAllocations;
 	int statBufferCopies;
+	int statBufferReuses;
 
 	void recordBufferAllocation(long bytes) {
 		if (!STATS) return;
 		statBufferAllocations++;
 		statBufferAllocationBytes += bytes;
+	}
+
+	void recordBufferReuse() {
+		if (STATS) statBufferReuses++;
 	}
 
 	void recordBufferCopy(long bytes) {
