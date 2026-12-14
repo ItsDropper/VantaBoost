@@ -100,23 +100,31 @@ final class VkMeshPipeline implements AutoCloseable {
 			shared int veloCurrentTime;
 			bool hizOccluded(vec3 lower, vec3 upper) {
 				if (veloHiZ.enabled == 0u || veloHiZ.mipCount == 0u) return false;
-				vec2 uvMin = vec2(1.0);
-				vec2 uvMax = vec2(0.0);
-				float nearestDepth = 1.0;
-				for (uint corner = 0u; corner < 8u; corner++) {
-					vec3 position = vec3(
-						(corner & 1u) != 0u ? upper.x : lower.x,
-						(corner & 2u) != 0u ? upper.y : lower.y,
-						(corner & 4u) != 0u ? upper.z : lower.z);
-					vec4 clip = veloHiZ.viewProjection * vec4(position, 1.0);
-					if (clip.w <= 0.0001 || clip.z < 0.0 || clip.z > clip.w) return false;
-					vec3 ndc = clip.xyz / clip.w;
-					vec2 uv = ndc.xy * 0.5 + 0.5;
-					if (any(lessThan(uv, vec2(0.0))) || any(greaterThan(uv, vec2(1.0)))) return false;
-					uvMin = min(uvMin, uv);
-					uvMax = max(uvMax, uv);
-					nearestDepth = min(nearestDepth, ndc.z);
-				}
+				// Project the AABB as a center plus a conservative clip-space radius.
+				// This replaces eight full matrix transforms with two and remains conservative
+				// because each clip component is bounded independently before perspective division.
+				vec3 center = (lower + upper) * 0.5;
+				vec3 extent = (upper - lower) * 0.5;
+				vec4 clipCenter = veloHiZ.viewProjection * vec4(center, 1.0);
+				vec4 clipExtent = abs(veloHiZ.viewProjection) * vec4(extent, 0.0);
+				vec4 clipMin = clipCenter - clipExtent;
+				vec4 clipMax = clipCenter + clipExtent;
+				if (clipMin.w <= 0.0001 || clipMin.z < 0.0) return false;
+				if (clipCenter.z - clipCenter.w + clipExtent.z + clipExtent.w > 0.0) return false;
+
+				float x0 = clipMin.x / clipMin.w;
+				float x1 = clipMin.x / clipMax.w;
+				float x2 = clipMax.x / clipMin.w;
+				float x3 = clipMax.x / clipMax.w;
+				float y0 = clipMin.y / clipMin.w;
+				float y1 = clipMin.y / clipMax.w;
+				float y2 = clipMax.y / clipMin.w;
+				float y3 = clipMax.y / clipMax.w;
+				vec2 uvMin = vec2(min(min(x0, x1), min(x2, x3)),
+						min(min(y0, y1), min(y2, y3))) * 0.5 + 0.5;
+				vec2 uvMax = vec2(max(max(x0, x1), max(x2, x3)),
+						max(max(y0, y1), max(y2, y3))) * 0.5 + 0.5;
+				if (any(lessThan(uvMin, vec2(0.0))) || any(greaterThan(uvMax, vec2(1.0)))) return false;
 				vec2 padding = 1.0 / veloHiZ.viewportSize;
 				uvMin -= padding;
 				uvMax += padding;
@@ -134,6 +142,7 @@ final class VkMeshPipeline implements AutoCloseable {
 						farthestOccluder = max(farthestOccluder, texelFetch(veloHiZTexture, ivec2(x, y), mip).r);
 					}
 				}
+				float nearestDepth = clipMin.z / clipMax.w;
 				return nearestDepth > farthestOccluder + 0.0005;
 			}
 			void main() {
