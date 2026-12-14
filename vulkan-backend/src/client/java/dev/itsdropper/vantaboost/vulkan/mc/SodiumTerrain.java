@@ -346,6 +346,7 @@ public final class SodiumTerrain {
 	private int pendingCurrentTime;
 	private boolean pendingHizEnabled;
 	private boolean hizCapturePending;
+	private boolean frameStartPending = true;
 	private final long descriptors = MemoryUtil.nmemCalloc(16, VkPipelines.DESCRIPTOR_STRIDE);
 
 	SodiumTerrain(VkGpuDevice device) {
@@ -589,21 +590,23 @@ public final class SodiumTerrain {
 	/** The program for a terrain pass; it becomes the one the next draws use. */
 	public GlProgram<ChunkShaderInterface> program(TerrainRenderPass pass, ChunkVertexType vertexType) {
 		flushMeshBatch();
+		if (frameStartPending) {
+			frameStartPending = false;
+			hizCapturePending = !pass.isTranslucent() && !shadowPass && override == null;
+			device.invalidateHiZ();
+		}
 		if (shadowPass || override != null) {
 			hizCapturePending = false;
 			device.invalidateHiZ();
 		} else {
-			if ((active == null || active.terrainPass != null && active.terrainPass.isTranslucent()) && !pass.isTranslucent()) {
-				hizCapturePending = true;
-				device.invalidateHiZ();
-			}
-			if (hizCapturePending && active != null && active.terrainPass != null && !active.terrainPass.isTranslucent()) {
+			if (!pass.isTranslucent() && hizCapturePending
+					&& active != null && active.terrainPass != null && !active.terrainPass.isTranslucent()) {
 				var state = active.terrainPass.getPipeline();
 				int compare = VkFormats.compare(state.getDepthTestFunction());
 				if (active.drawPack == null && active.depth != null && active.projectionSet && active.modelViewSet
 						&& state.isWriteDepth()
 						&& (compare == VK_COMPARE_OP_LESS || compare == VK_COMPARE_OP_LESS_OR_EQUAL)) {
-						device.captureHiZ(active.depth, active.projectionMatrix, active.modelViewMatrix, regions.generation());
+					device.captureHiZ(active.depth, active.projectionMatrix, active.modelViewMatrix, regions.generation());
 				}
 				hizCapturePending = false;
 			}
@@ -620,6 +623,12 @@ public final class SodiumTerrain {
 		active = program.terrain;
 		updatePack(program.terrain, pass, vertexType);
 		return program;
+	}
+
+	void endFrame() {
+		frameStartPending = true;
+		hizCapturePending = false;
+		device.invalidateHiZ();
 	}
 
 	/** Builds (or drops) the pack's program for this pass when the override or its sources changed. */
@@ -1035,6 +1044,8 @@ public final class SodiumTerrain {
 	/** Forgets compiled programs (shader reload). The GPU must be idle. */
 	void clear() {
 		flushMeshBatch();
+		frameStartPending = true;
+		hizCapturePending = false;
 		device.invalidateHiZ();
 		programs.values().forEach(program -> program.terrain.destroy());
 		programs.clear();
