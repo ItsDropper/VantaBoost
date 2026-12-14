@@ -340,6 +340,7 @@ public final class SodiumTerrain {
 	private int nextDrawSlot;
 	private final ArrayDeque<Integer> freeDrawSlots = new ArrayDeque<>();
 	private int pendingEntries;
+	private int pendingDrawRecords;
 	private int pendingTaskGroupCount;
 	private final long descriptors = MemoryUtil.nmemCalloc(16, VkPipelines.DESCRIPTOR_STRIDE);
 
@@ -361,7 +362,9 @@ public final class SodiumTerrain {
 				regionAggregate.buffer, regionAggregate.offset, pendingRegionBytes,
 				pendingProjection, pendingModelView, pendingTaskGroupCount);
 		device.stream.statDraws -= pendingEntries - 1;
+		device.stream.recordMeshBatch(pendingEntries, pendingDrawRecords, pendingTaskGroupCount);
 		pendingEntries = 0;
+		pendingDrawRecords = 0;
 		pendingRegionBytes = 0;
 		pendingTaskGroupCount = 0;
 		pendingCommands = null;
@@ -454,7 +457,11 @@ public final class SodiumTerrain {
 				}
 			}
 		}
-		if (unchanged) return entry.drawSlot;
+		if (unchanged) {
+			device.stream.recordPersistentDraw(true);
+			return entry.drawSlot;
+		}
+		device.stream.recordPersistentDraw(false);
 
 		int slot = freeDrawSlots.isEmpty() ? nextDrawSlot : freeDrawSlots.peekFirst();
 		if (!ensureDrawTableCapacity(slot + 1)) return -1;
@@ -542,6 +549,7 @@ public final class SodiumTerrain {
 			MemoryUtil.memPutInt(at + 12, Math.min(VkMeshPipeline.TASK_GROUP_SIZE, count - i * VkMeshPipeline.TASK_GROUP_SIZE));
 		}
 		pendingEntries++;
+		pendingDrawRecords += count;
 		pendingRegionBytes = requiredRegions;
 		pendingTaskGroupCount += taskGroups;
 	}
