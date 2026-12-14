@@ -194,8 +194,8 @@ final class VkMeshPipeline implements AutoCloseable {
 					region = regionCommands[veloRegionIndex];
 					visible = command.indexCount >= 3u && region.vertexAddress != 0ul && region.indexAddress != 0ul;
 				}
-				// Section culling is temporarily bypassed for the same visibility test.
-				// Hi-Z rejection is bypassed during visibility isolation.
+				// Sodium's compact draw records do not carry section coordinates yet.
+				// Keep section-level rejection fail-open; the region tests above are conservative.
 
 				if (visible) {
 					uint compactSlot = atomicAdd(veloVisibleCount, 1u);
