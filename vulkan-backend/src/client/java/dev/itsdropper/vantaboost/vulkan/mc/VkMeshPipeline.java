@@ -419,13 +419,24 @@ final class VkMeshPipeline implements AutoCloseable {
 		return new ChunkReference(blockPattern.matcher(source).replaceFirst(""), declaration.toString(), macros.toString());
 	}
 	static String fragmentShaderSource(String fragmentSource, String block) {
-		return declare(fragmentSource, block)
-				.replaceFirst("(?m)^#version[^\\r\\n]*\\R?", "#version 460\\n")
-				.replace("in vec4 v_Color;", "layout(location = 0) in vec4 v_Color;")
-				.replace("in vec2 v_TexCoord;", "layout(location = 1) in vec2 v_TexCoord;")
-				.replace("in vec2 v_FragDistance;", "layout(location = 2) in vec2 v_FragDistance;")
-				.replace("in float fadeFactor;", "layout(location = 3) in float fadeFactor;")
-				.replace("flat in uint v_Material;", "layout(location = 4) flat in uint v_Material;")
+		// Sodium sources are desktop-GLSL. Strip all inherited version directives,
+		// including those retained from imported snippets, then use Vulkan GLSL 460.
+		String source = java.util.regex.Pattern.compile("(?m)^[ \\t]*#version[^\\r\\n]*(?:\\r?\\n|$)")
+				.matcher(declare(fragmentSource, block)).replaceAll("");
+		StringBuilder out = new StringBuilder("#version 460\\n#define sampler velo_sampler\\n").append(source);
+		java.util.Map<String, Integer> locations = java.util.Map.of(
+				"v_Color", 0, "v_TexCoord", 1, "v_FragDistance", 2, "fadeFactor", 3, "v_Material", 4);
+		java.util.regex.Pattern input = java.util.regex.Pattern.compile(
+				"(?m)^([ \\t]*)((?:(?:flat|smooth|noperspective|centroid)\\s+)*)in\\s+(vec4|vec2|float|uint)\\s+(v_Color|v_TexCoord|v_FragDistance|fadeFactor|v_Material)\\s*;");
+		java.util.regex.Matcher matcher = input.matcher(out);
+		StringBuffer located = new StringBuffer();
+		while (matcher.find()) {
+			String replacement = matcher.group(1) + "layout(location = " + locations.get(matcher.group(4)) + ") "
+					+ matcher.group(2) + "in " + matcher.group(3) + " " + matcher.group(4) + ";";
+			matcher.appendReplacement(located, java.util.regex.Matcher.quoteReplacement(replacement));
+		}
+		matcher.appendTail(located);
+		return located.toString()
 				.replace("uniform sampler2D u_BlockTex;", "layout(set = 0, binding = 2) uniform sampler2D u_BlockTex;")
 				.replace("layout(std140) uniform VeloTerrain", "layout(set = 0, binding = 0, std140) uniform VeloTerrain");
 	}
