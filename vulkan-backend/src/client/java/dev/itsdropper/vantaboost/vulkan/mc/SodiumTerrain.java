@@ -604,6 +604,7 @@ public final class SodiumTerrain {
 				var state = active.terrainPass.getPipeline();
 				int compare = VkFormats.compare(state.getDepthTestFunction());
 				if (active.drawPack == null && active.depth != null && active.projectionSet && active.modelViewSet
+						&& VkHiZ.shouldCapture(regions.size())
 						&& state.isWriteDepth()
 						&& (compare == VK_COMPARE_OP_LESS || compare == VK_COMPARE_OP_LESS_OR_EQUAL)) {
 					device.captureHiZ(active.depth, active.projectionMatrix, active.modelViewMatrix, regions.generation());
