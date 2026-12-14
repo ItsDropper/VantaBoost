@@ -115,7 +115,10 @@ public final class VkGpuDevice implements GpuDevice {
 	// ---------------------------------------------------------------- frame
 
 	public void endFrame() {
+		if (terrain != null) terrain.flushMeshBatch();
 		presenter.endFrame();
+		if (terrain != null) terrain.endFrame();
+		invalidateHiZ();
 	}
 
 	public void setVsync(boolean vsync) {
