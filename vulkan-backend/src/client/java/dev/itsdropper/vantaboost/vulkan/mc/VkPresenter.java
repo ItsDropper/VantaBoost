@@ -50,6 +50,7 @@ final class VkPresenter {
 	private final Thread thread;
 
 	private final VkTimerPool timers;
+	private final VkTimerPool profileTimers;
 	private static final boolean STATS = Boolean.getBoolean("vantaboost.vulkan.stats");
 	private int statFrames;
 	private long statEndFrameNanos;
@@ -74,11 +75,12 @@ final class VkPresenter {
 	private int statAsyncAcquires;
 	private final long[] endFrameHistogram = new long[32];
 
-	VkPresenter(VkCore core, VkStream stream, VkTimerPool timers) {
+	VkPresenter(VkCore core, VkStream stream, VkTimerPool timers, VkTimerPool profileTimers) {
 		this.timers = timers;
+		this.profileTimers = profileTimers;
 		this.core = core;
 		this.stream = stream;
-		stream.profileTimers(timers);
+		stream.profileTimers(profileTimers);
 		for (int i = 0; i < acquireSemaphores.length; i++) {
 			acquireSemaphores[i] = semaphore();
 		}
