@@ -1,7 +1,6 @@
 package dev.itsdropper.vantaboost.vulkan;
 
 import dev.itsdropper.vantaboost.vulkan.core.VkCore;
-import dev.itsdropper.vantaboost.vulkan.core.VulkanApiCompatibility;
 import net.fabricmc.loader.api.FabricLoader;
 
 import java.net.URI;
@@ -10,23 +9,19 @@ import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 
 /**
- * Opt-in Vulkan preflight for the eventual 1.21.11 backend.
+ * Optional capability preflight for the Minecraft 1.21.11 Vulkan backend.
  *
- * This deliberately does not create a surface, device, swapchain, or render context.
- * It only verifies that the loader and a physical device expose the baseline features
- * required by VantaBoost's planned renderer. Minecraft continues using OpenGL.
+ * This creates a temporary Vulkan instance and enumerates physical devices, device
+ * extensions, required features, and a graphics/presentation queue. It deliberately
+ * does not create a logical device, swapchain, or render context. A successful result
+ * is therefore a capability check, not a guarantee that full device initialization
+ * or rendering will succeed. Minecraft remains on OpenGL when this diagnostic runs.
  */
 public final class VulkanBackendPreflight {
     private VulkanBackendPreflight() {
     }
 
-    public record Result(boolean supported, String deviceName, int apiVersion, String reason) {
-        public String apiVersionString() {
-            int major = apiVersion >>> 22;
-            int minor = (apiVersion >>> 12) & 0x3ff;
-            int patch = apiVersion & 0xfff;
-            return major + "." + minor + "." + patch;
-        }
+    public record Result(boolean supported, String reason) {
     }
 
     /** Copies the loaded backend jar into the instance-local .vantaboost folder for inspection/reuse. */
@@ -58,17 +53,10 @@ public final class VulkanBackendPreflight {
 
     public static Result probe() {
         try {
-            int requestedApiVersion = VkCore.requestedInstanceApiVersion();
-            if (requestedApiVersion == 0) {
-                return unavailable("Vulkan 1.2 or newer is required; loader exposes an older API version");
-            }
             String rejection = VkCore.probe();
-            if (rejection != null) {
-                return unavailable(rejection);
-            }
-            return new Result(true, "Compatible Vulkan device", requestedApiVersion,
-                    "Vulkan " + VulkanApiCompatibility.formatVersion(requestedApiVersion)
-                            + " instance request and required device capabilities passed");
+            return rejection == null
+                    ? new Result(true, "A compatible Vulkan device and presentation queue were found")
+                    : unavailable(rejection);
         } catch (RuntimeException | LinkageError error) {
             return unavailable(error.getClass().getSimpleName()
                     + (error.getMessage() == null ? "" : ": " + error.getMessage()));
@@ -76,7 +64,7 @@ public final class VulkanBackendPreflight {
     }
 
     private static Result unavailable(String reason) {
-        return new Result(false, "", 0, reason);
+        return new Result(false, reason);
     }
 
 }

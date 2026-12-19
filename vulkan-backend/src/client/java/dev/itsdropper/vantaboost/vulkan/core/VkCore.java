@@ -27,8 +27,9 @@ import static org.lwjgl.vulkan.VK11.*;
 import static org.lwjgl.vulkan.VK12.*;
 
 /**
- * Instance, device, graphics queue, memory allocator and swapchain. Needs Vulkan 1.3 features (dynamic rendering) and
- * push descriptors; {@link #unsupportedReason} says why a machine can't run it, so the game can stay on OpenGL.
+ * Instance, device, graphics queue, memory allocator and swapchain. Requires Vulkan 1.2 plus the KHR
+ * dynamic-rendering/synchronization2 extensions on 1.2 devices, or their Vulkan 1.3 core promotions.
+ * Capability probing rejects unsupported devices before the window is switched to GLFW_NO_API.
  */
 public final class VkCore implements AutoCloseable {
 
@@ -202,6 +203,11 @@ public final class VkCore implements AutoCloseable {
 			usesKhrDynamicRendering = VulkanApiCompatibility.requiresKhr13Extensions(effectiveApiVersion);
 			usesKhrSynchronization2 = usesKhrDynamicRendering;
 			limits = properties.limits();
+			System.err.println("[VantaBoost Vulkan] Selected GPU: " + deviceName
+					+ " (device API " + VulkanApiCompatibility.formatVersion(properties.apiVersion())
+					+ ", effective API " + VulkanApiCompatibility.formatVersion(effectiveApiVersion)
+					+ ", dynamic rendering " + (usesKhrDynamicRendering ? "KHR" : "core")
+					+ ", synchronization2 " + (usesKhrSynchronization2 ? "KHR" : "core") + ")");
 
 			IntBuffer familyCount = stack.mallocInt(1);
 			vkGetPhysicalDeviceQueueFamilyProperties(physicalDevice, familyCount, null);
@@ -440,7 +446,6 @@ public final class VkCore implements AutoCloseable {
 		}
 	}
 
-	/** Why this machine can't run the renderer (no surface needed), or null if some card can. */
 	/** Highest API version supported by the loader, capped to the backend's tested maximum. */
 	public static int requestedInstanceApiVersion() {
 		int loaderVersion = cachedLoaderApiVersion;
