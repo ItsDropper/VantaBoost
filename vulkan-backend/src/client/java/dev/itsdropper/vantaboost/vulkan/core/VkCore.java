@@ -50,6 +50,11 @@ public final class VkCore implements AutoCloseable {
 	public final Object presentLock = new Object();
 	public final Object submitLock;
 	public final int queueFamily;
+	/** Highest Vulkan API version supported by both the instance and selected physical device. */
+	public final int effectiveApiVersion;
+	public final boolean usesKhrDynamicRendering;
+	public final boolean usesKhrSynchronization2;
+	private static volatile int cachedLoaderApiVersion;
 	private long surface;
 	public final long allocator;
 	public final long commandPool;
@@ -91,6 +96,11 @@ public final class VkCore implements AutoCloseable {
 
 	public VkCore(long window, boolean vsync) {
 		this.vsync = vsync;
+		int requestedInstanceApiVersion = requestedInstanceApiVersion();
+		if (requestedInstanceApiVersion == 0) {
+			throw new IllegalStateException("Vulkan 1.2 or newer is required; loader exposes Vulkan "
+					+ VulkanApiCompatibility.formatVersion(cachedLoaderApiVersion));
+		}
 		try (MemoryStack stack = stackPush()) {
 			PointerBuffer glfwExtensions = GLFWVulkan.glfwGetRequiredInstanceExtensions();
 			if (glfwExtensions == null) {
@@ -98,7 +108,7 @@ public final class VkCore implements AutoCloseable {
 			}
 			VkApplicationInfo app = VkApplicationInfo.calloc(stack).sType$Default()
 					.pApplicationName(stack.UTF8("Velo Client"))
-					.apiVersion(VK13.VK_API_VERSION_1_3);
+					.apiVersion(requestedInstanceApiVersion);
 			VkInstanceCreateInfo info = VkInstanceCreateInfo.calloc(stack).sType$Default()
 					.pApplicationInfo(app);
 			String validation = System.getProperty("vantaboost.vulkan.validate", "false");
@@ -155,7 +165,7 @@ public final class VkCore implements AutoCloseable {
 			String why = "no Vulkan graphics card";
 			for (int i = 0; i < devices.capacity(); i++) {
 				VkPhysicalDevice candidate = new VkPhysicalDevice(devices.get(i), instance);
-				String reason = unsupportedReason(candidate);
+				String reason = unsupportedReason(candidate, requestedInstanceApiVersion);
 				if (reason != null) {
 					why = reason;
 					continue;
@@ -187,6 +197,10 @@ public final class VkCore implements AutoCloseable {
 			properties = VkPhysicalDeviceProperties.calloc();
 			vkGetPhysicalDeviceProperties(physicalDevice, properties);
 			deviceName = properties.deviceNameString();
+			effectiveApiVersion = VulkanApiCompatibility.effectiveDeviceApiVersion(
+					requestedInstanceApiVersion, properties.apiVersion());
+			usesKhrDynamicRendering = VulkanApiCompatibility.requiresKhr13Extensions(effectiveApiVersion);
+			usesKhrSynchronization2 = usesKhrDynamicRendering;
 			limits = properties.limits();
 
 			IntBuffer familyCount = stack.mallocInt(1);
@@ -207,10 +221,34 @@ public final class VkCore implements AutoCloseable {
 						.pNext(meshSupported.address());
 				vkGetPhysicalDeviceFeatures2(physicalDevice, features2);
 			}
-			VkPhysicalDeviceVulkan12Features supported12 = VkPhysicalDeviceVulkan12Features.calloc(stack).sType$Default();
+			VkPhysicalDeviceVulkan11Features supported11 = VkPhysicalDeviceVulkan11Features.calloc(stack)
+					.sType$Default();
+			VkPhysicalDeviceVulkan12Features supported12 = VkPhysicalDeviceVulkan12Features.calloc(stack)
+					.sType$Default();
+			VkPhysicalDeviceVulkan13Features supported13 = null;
+			VkPhysicalDeviceDynamicRenderingFeaturesKHR dynamicRenderingSupported = null;
+			VkPhysicalDeviceSynchronization2FeaturesKHR synchronization2Supported = null;
+			if (usesKhrDynamicRendering) {
+				dynamicRenderingSupported = VkPhysicalDeviceDynamicRenderingFeaturesKHR.calloc(stack).sType$Default();
+				synchronization2Supported = VkPhysicalDeviceSynchronization2FeaturesKHR.calloc(stack).sType$Default()
+						.pNext(dynamicRenderingSupported.address());
+				supported12.pNext(synchronization2Supported.address());
+			} else {
+				supported13 = VkPhysicalDeviceVulkan13Features.calloc(stack).sType$Default();
+				supported12.pNext(supported13.address());
+			}
+			supported11.pNext(supported12.address());
 			VkPhysicalDeviceFeatures2 features2 = VkPhysicalDeviceFeatures2.calloc(stack).sType$Default()
-					.pNext(supported12.address());
+					.pNext(supported11.address());
 			vkGetPhysicalDeviceFeatures2(physicalDevice, features2);
+			if (!supported11.shaderDrawParameters() || !supported12.timelineSemaphore() || !supported12.hostQueryReset()) {
+				throw new IllegalStateException(deviceName + ": required Vulkan 1.1/1.2 features changed after preflight");
+			}
+			if (usesKhrDynamicRendering
+					? !dynamicRenderingSupported.dynamicRendering() || !synchronization2Supported.synchronization2()
+					: !supported13.dynamicRendering() || !supported13.synchronization2()) {
+				throw new IllegalStateException(deviceName + ": required dynamic-rendering/synchronization2 feature changed after preflight");
+			}
 			bufferDeviceAddress = supported12.bufferDeviceAddress();
 			meshShader = meshSupported != null && meshSupported.meshShader();
 			boolean taskFeature = meshShader && meshSupported.taskShader();
@@ -251,13 +289,31 @@ public final class VkCore implements AutoCloseable {
 				meshEnabled = VkPhysicalDeviceMeshShaderFeaturesEXT.calloc(stack).sType$Default()
 						.meshShader(true).taskShader(taskShader);
 			}
-			VkPhysicalDeviceVulkan13Features features13 = VkPhysicalDeviceVulkan13Features.calloc(stack).sType$Default()
-					.dynamicRendering(true).synchronization2(true);
-			if (meshEnabled != null) {
-				features13.pNext(meshEnabled.address());
+			VkPhysicalDeviceVulkan13Features features13 = null;
+			VkPhysicalDeviceDynamicRenderingFeaturesKHR dynamicRenderingEnabled = null;
+			VkPhysicalDeviceSynchronization2FeaturesKHR synchronization2Enabled = null;
+			if (usesKhrDynamicRendering) {
+				dynamicRenderingEnabled = VkPhysicalDeviceDynamicRenderingFeaturesKHR.calloc(stack).sType$Default()
+						.dynamicRendering(true);
+				synchronization2Enabled = VkPhysicalDeviceSynchronization2FeaturesKHR.calloc(stack).sType$Default()
+						.synchronization2(true).pNext(dynamicRenderingEnabled.address());
+				if (meshEnabled != null) {
+					dynamicRenderingEnabled.pNext(meshEnabled.address());
+				}
+			} else {
+				features13 = VkPhysicalDeviceVulkan13Features.calloc(stack).sType$Default()
+						.dynamicRendering(true).synchronization2(true);
+				if (meshEnabled != null) {
+					features13.pNext(meshEnabled.address());
+				}
 			}
 			VkPhysicalDeviceVulkan12Features features12 = VkPhysicalDeviceVulkan12Features.calloc(stack).sType$Default()
-					.timelineSemaphore(true).hostQueryReset(true).bufferDeviceAddress(bufferDeviceAddress).pNext(features13.address());
+					.timelineSemaphore(true).hostQueryReset(true).bufferDeviceAddress(bufferDeviceAddress);
+			if (usesKhrDynamicRendering) {
+				features12.pNext(synchronization2Enabled.address());
+			} else {
+				features12.pNext(features13.address());
+			}
 			VkPhysicalDeviceVulkan11Features features11 = VkPhysicalDeviceVulkan11Features.calloc(stack).sType$Default()
 					.shaderDrawParameters(true).pNext(features12.address());
 			VkPhysicalDeviceFeatures supported = VkPhysicalDeviceFeatures.malloc(stack);
@@ -280,9 +336,14 @@ public final class VkCore implements AutoCloseable {
 			logicOp = supported.logicOp();
 			fillModeNonSolid = supported.fillModeNonSolid();
 			samplerAnisotropy = supported.samplerAnisotropy();
-			PointerBuffer enabledExtensions = stack.mallocPointer(meshShader ? 3 : 2);
+			int enabledExtensionCount = 2 + (usesKhrDynamicRendering ? 2 : 0) + (meshShader ? 1 : 0);
+			PointerBuffer enabledExtensions = stack.mallocPointer(enabledExtensionCount);
 			enabledExtensions.put(stack.UTF8(VK_KHR_SWAPCHAIN_EXTENSION_NAME))
 					.put(stack.UTF8(VK_KHR_PUSH_DESCRIPTOR_EXTENSION_NAME));
+			if (usesKhrDynamicRendering) {
+				enabledExtensions.put(stack.UTF8(KHRDynamicRendering.VK_KHR_DYNAMIC_RENDERING_EXTENSION_NAME))
+						.put(stack.UTF8(KHRSynchronization2.VK_KHR_SYNCHRONIZATION_2_EXTENSION_NAME));
+			}
 			if (meshShader) {
 				enabledExtensions.put(stack.UTF8(EXTMeshShader.VK_EXT_MESH_SHADER_EXTENSION_NAME));
 			}
@@ -308,7 +369,7 @@ public final class VkCore implements AutoCloseable {
 			VmaVulkanFunctions functions = VmaVulkanFunctions.calloc(stack).set(instance, device);
 			VmaAllocatorCreateInfo allocatorInfo = VmaAllocatorCreateInfo.calloc(stack)
 					.instance(instance).physicalDevice(physicalDevice).device(device)
-					.pVulkanFunctions(functions).vulkanApiVersion(VK13.VK_API_VERSION_1_3);
+					.pVulkanFunctions(functions).vulkanApiVersion(effectiveApiVersion);
 			if (bufferDeviceAddress) {
 				allocatorInfo.flags(Vma.VMA_ALLOCATOR_CREATE_BUFFER_DEVICE_ADDRESS_BIT);
 			}
@@ -380,48 +441,95 @@ public final class VkCore implements AutoCloseable {
 	}
 
 	/** Why this machine can't run the renderer (no surface needed), or null if some card can. */
+	/** Highest API version supported by the loader, capped to the backend's tested maximum. */
+	public static int requestedInstanceApiVersion() {
+		int loaderVersion = cachedLoaderApiVersion;
+		if (loaderVersion == 0) {
+			synchronized (VkCore.class) {
+				loaderVersion = cachedLoaderApiVersion;
+				if (loaderVersion == 0) {
+					try {
+						VK.create();
+					} catch (IllegalStateException alreadyInitialized) {
+						if (VK.getFunctionProvider() == null) {
+							throw alreadyInitialized;
+						}
+					}
+					try {
+						loaderVersion = VK.getInstanceVersionSupported();
+					} catch (RuntimeException | LinkageError unavailableVersionQuery) {
+						loaderVersion = VK10.VK_API_VERSION_1_0;
+					}
+					cachedLoaderApiVersion = loaderVersion;
+				}
+			}
+		}
+		return VulkanApiCompatibility.negotiateInstanceApiVersion(loaderVersion);
+	}
+
+	/** Why this machine cannot run the backend, or null when a compatible Vulkan device exists. */
 	public static String probe() {
-		// VkInstance's LWJGL 3.3.3 capability discovery allocates all device extension
-		// properties on this thread's MemoryStack. The default stack may already have been
-		// initialized by another mod before Fabric preLaunch, so replace this thread's
-		// idle LWJGL stack with an explicitly-sized one instead of relying on the property.
 		String stackError = ensureProbeStackCapacity();
 		if (stackError != null) {
 			return stackError;
 		}
+		int requestedApiVersion;
+		try {
+			requestedApiVersion = requestedInstanceApiVersion();
+		} catch (RuntimeException | LinkageError error) {
+			return "Vulkan loader initialization failed: " + error.getClass().getSimpleName()
+					+ (error.getMessage() == null ? "" : ": " + error.getMessage());
+		}
+		if (requestedApiVersion == 0) {
+			return "Vulkan 1.2 or newer is required; loader exposes Vulkan "
+					+ VulkanApiCompatibility.formatVersion(cachedLoaderApiVersion);
+		}
+
 		try (MemoryStack stack = stackPush()) {
-			VkApplicationInfo app = VkApplicationInfo.calloc(stack).sType$Default().apiVersion(VK13.VK_API_VERSION_1_3);
+			PointerBuffer requiredExtensions = GLFWVulkan.glfwGetRequiredInstanceExtensions();
+			if (requiredExtensions == null || !requiredExtensions.hasRemaining()) {
+				return "GLFW did not provide the required Vulkan surface extensions";
+			}
+			VkApplicationInfo app = VkApplicationInfo.calloc(stack).sType$Default()
+					.apiVersion(requestedApiVersion);
+			VkInstanceCreateInfo info = VkInstanceCreateInfo.calloc(stack).sType$Default()
+					.pApplicationInfo(app).ppEnabledExtensionNames(requiredExtensions);
 			PointerBuffer p = stack.mallocPointer(1);
-			// with the window system's surface extensions, so a card can be asked whether it can present at all
-			VkInstanceCreateInfo info = VkInstanceCreateInfo.calloc(stack).sType$Default().pApplicationInfo(app)
-					.ppEnabledExtensionNames(GLFWVulkan.glfwGetRequiredInstanceExtensions());
 			int result = vkCreateInstance(info, null, p);
 			if (result != VK_SUCCESS) {
-				return "no Vulkan 1.3 (vkCreateInstance " + result + ")";
+				return "vkCreateInstance failed: " + VulkanApiCompatibility.describeVkResult(result)
+						+ " while requesting Vulkan " + VulkanApiCompatibility.formatVersion(requestedApiVersion);
 			}
 			VkInstance probe = new VkInstance(p.get(0), info);
 			try {
 				IntBuffer count = stack.mallocInt(1);
-				vkEnumeratePhysicalDevices(probe, count, null);
+				int enumerateResult = vkEnumeratePhysicalDevices(probe, count, null);
+				if (enumerateResult != VK_SUCCESS) {
+					return "physical-device enumeration failed: "
+							+ VulkanApiCompatibility.describeVkResult(enumerateResult);
+				}
 				if (count.get(0) == 0) {
-					return "no Vulkan graphics card";
+					return "no Vulkan physical devices were enumerated";
 				}
 				PointerBuffer devices = stack.mallocPointer(count.get(0));
-				vkEnumeratePhysicalDevices(probe, count, devices);
-				String why = "no Vulkan graphics card";
+				enumerateResult = vkEnumeratePhysicalDevices(probe, count, devices);
+				if (enumerateResult != VK_SUCCESS) {
+					return "physical-device enumeration failed: "
+							+ VulkanApiCompatibility.describeVkResult(enumerateResult);
+				}
+				String lastRejection = "no compatible Vulkan graphics device";
 				for (int i = 0; i < devices.capacity(); i++) {
-					VkPhysicalDevice device = new VkPhysicalDevice(devices.get(i), probe);
-					String reason = unsupportedReason(device);
-					if (reason == null && !canPresent(probe, device)) {
-						// a hybrid laptop whose dedicated chip can't show a window would end up on the integrated one
-						reason = "the dedicated graphics card can't show this window";
+					VkPhysicalDevice physicalDevice = new VkPhysicalDevice(devices.get(i), probe);
+					String rejection = unsupportedReason(physicalDevice, requestedApiVersion);
+					if (rejection == null && !canPresent(probe, physicalDevice)) {
+						rejection = "device has no graphics queue with GLFW presentation support";
 					}
-					if (reason == null) {
+					if (rejection == null) {
 						return null;
 					}
-					why = reason;
+					lastRejection = rejection;
 				}
-				return why;
+				return lastRejection;
 			} finally {
 				vkDestroyInstance(probe, null);
 			}
@@ -503,36 +611,96 @@ public final class VkCore implements AutoCloseable {
 	}
 
 	/** Why this card can't run the renderer, or null if it can. */
-	private static String unsupportedReason(VkPhysicalDevice device) {
+	private static String unsupportedReason(VkPhysicalDevice device, int instanceApiVersion) {
 		try (MemoryStack stack = stackPush()) {
 			VkPhysicalDeviceProperties props = VkPhysicalDeviceProperties.malloc(stack);
 			vkGetPhysicalDeviceProperties(device, props);
+			String name = props.deviceNameString();
 			if (props.deviceType() == VK_PHYSICAL_DEVICE_TYPE_CPU) {
-				return props.deviceNameString() + ": software renderer";
+				return name + ": software Vulkan renderer is not enabled by default";
 			}
-			if (!Boolean.getBoolean("vantaboost.vulkan.anyGpu")) {
-				if (props.deviceType() != VK_PHYSICAL_DEVICE_TYPE_DISCRETE_GPU) {
-					return props.deviceNameString() + ": integrated graphics stay on OpenGL";
-				}
-				if (!goodGpu.test(props.deviceNameString())) {
-					return props.deviceNameString() + ": not a graphics card Velo's Vulkan is turned on for";
-				}
+			if (!Boolean.getBoolean("vantaboost.vulkan.anyGpu") && !goodGpu.test(name)) {
+				return name + ": rejected by the configured GPU compatibility filter";
 			}
-			if (props.apiVersion() < VK13.VK_API_VERSION_1_3) {
-				return props.deviceNameString() + ": Vulkan 1.3 needed (driver too old)";
+
+			int effectiveVersion = VulkanApiCompatibility.effectiveDeviceApiVersion(
+					instanceApiVersion, props.apiVersion());
+			if (effectiveVersion < VK12.VK_API_VERSION_1_2) {
+				return name + ": requires Vulkan 1.2; device/instance intersection is "
+						+ VulkanApiCompatibility.formatVersion(effectiveVersion);
 			}
+			boolean useKhrExtensions = VulkanApiCompatibility.requiresKhr13Extensions(effectiveVersion);
+
 			IntBuffer count = stack.mallocInt(1);
-			vkEnumerateDeviceExtensionProperties(device, (String) null, count, null);
+			int result = vkEnumerateDeviceExtensionProperties(device, (String) null, count, null);
+			if (result != VK_SUCCESS) {
+				return name + ": extension enumeration failed: " + VulkanApiCompatibility.describeVkResult(result);
+			}
+			VkExtensionProperties.Buffer extensionProperties = VkExtensionProperties.malloc(count.get(0), stack);
+			result = vkEnumerateDeviceExtensionProperties(device, (String) null, count, extensionProperties);
+			if (result != VK_SUCCESS) {
+				return name + ": extension enumeration failed: " + VulkanApiCompatibility.describeVkResult(result);
+			}
 			Set<String> names = new HashSet<>();
-			try (VkExtensionProperties.Buffer extensions = VkExtensionProperties.malloc(count.get(0))) {
-				vkEnumerateDeviceExtensionProperties(device, (String) null, count, extensions);
-				for (VkExtensionProperties e : extensions) {
-					names.add(e.extensionNameString());
+			for (VkExtensionProperties extension : extensionProperties) {
+				names.add(extension.extensionNameString());
+			}
+			for (String required : List.of(VK_KHR_SWAPCHAIN_EXTENSION_NAME, VK_KHR_PUSH_DESCRIPTOR_EXTENSION_NAME)) {
+				if (!names.contains(required)) {
+					return name + ": required device extension " + required + " is missing";
 				}
 			}
-			for (String needed : List.of(VK_KHR_SWAPCHAIN_EXTENSION_NAME, VK_KHR_PUSH_DESCRIPTOR_EXTENSION_NAME)) {
-				if (!names.contains(needed)) {
-					return props.deviceNameString() + ": " + needed + " missing";
+			if (useKhrExtensions) {
+				for (String required : List.of(
+						KHRDynamicRendering.VK_KHR_DYNAMIC_RENDERING_EXTENSION_NAME,
+						KHRSynchronization2.VK_KHR_SYNCHRONIZATION_2_EXTENSION_NAME)) {
+					if (!names.contains(required)) {
+						return name + ": Vulkan 1.2 compatibility extension " + required + " is missing";
+					}
+				}
+			}
+
+			VkPhysicalDeviceVulkan11Features features11 = VkPhysicalDeviceVulkan11Features.calloc(stack).sType$Default();
+			VkPhysicalDeviceVulkan12Features features12 = VkPhysicalDeviceVulkan12Features.calloc(stack).sType$Default();
+			VkPhysicalDeviceVulkan13Features features13 = null;
+			VkPhysicalDeviceDynamicRenderingFeaturesKHR dynamicRendering = null;
+			VkPhysicalDeviceSynchronization2FeaturesKHR synchronization2 = null;
+			if (useKhrExtensions) {
+				dynamicRendering = VkPhysicalDeviceDynamicRenderingFeaturesKHR.calloc(stack).sType$Default();
+				synchronization2 = VkPhysicalDeviceSynchronization2FeaturesKHR.calloc(stack).sType$Default()
+						.pNext(dynamicRendering.address());
+				features12.pNext(synchronization2.address());
+			} else {
+				features13 = VkPhysicalDeviceVulkan13Features.calloc(stack).sType$Default();
+				features12.pNext(features13.address());
+			}
+			features11.pNext(features12.address());
+			VkPhysicalDeviceFeatures2 features = VkPhysicalDeviceFeatures2.calloc(stack).sType$Default()
+					.pNext(features11.address());
+			vkGetPhysicalDeviceFeatures2(device, features);
+
+			if (!features11.shaderDrawParameters()) {
+				return name + ": shaderDrawParameters is unavailable";
+			}
+			if (!features12.timelineSemaphore()) {
+				return name + ": timelineSemaphore is unavailable";
+			}
+			if (!features12.hostQueryReset()) {
+				return name + ": hostQueryReset is unavailable";
+			}
+			if (useKhrExtensions) {
+				if (!dynamicRendering.dynamicRendering()) {
+					return name + ": VK_KHR_dynamic_rendering is present but its dynamicRendering feature is unavailable";
+				}
+				if (!synchronization2.synchronization2()) {
+					return name + ": VK_KHR_synchronization2 is present but its synchronization2 feature is unavailable";
+				}
+			} else {
+				if (!features13.dynamicRendering()) {
+					return name + ": Vulkan 1.3 dynamicRendering feature is unavailable";
+				}
+				if (!features13.synchronization2()) {
+					return name + ": Vulkan 1.3 synchronization2 feature is unavailable";
 				}
 			}
 			return null;
@@ -822,7 +990,34 @@ public final class VkCore implements AutoCloseable {
 	}
 
 	/** A whole-image layout change with a full barrier (simple and correct; the fast paths batch these). */
-	public static void layoutBarrier(VkCommandBuffer cmd, long image, int aspect, int oldLayout, int newLayout, int mips, int layers) {
+	/** Dispatches synchronization2 through the core or KHR entry point selected at preflight. */
+	public void cmdPipelineBarrier2(VkCommandBuffer commands, VkDependencyInfo dependency) {
+		if (usesKhrSynchronization2) {
+			KHRSynchronization2.vkCmdPipelineBarrier2KHR(commands, dependency);
+		} else {
+			VK13.vkCmdPipelineBarrier2(commands, dependency);
+		}
+	}
+
+	/** Dispatches dynamic rendering through the core or KHR entry point selected at preflight. */
+	public void cmdBeginRendering(VkCommandBuffer commands, VkRenderingInfo renderingInfo) {
+		if (usesKhrDynamicRendering) {
+			KHRDynamicRendering.vkCmdBeginRenderingKHR(commands, renderingInfo);
+		} else {
+			VK13.vkCmdBeginRendering(commands, renderingInfo);
+		}
+	}
+
+	public void cmdEndRendering(VkCommandBuffer commands) {
+		if (usesKhrDynamicRendering) {
+			KHRDynamicRendering.vkCmdEndRenderingKHR(commands);
+		} else {
+			VK13.vkCmdEndRendering(commands);
+		}
+	}
+
+	public static void layoutBarrier(VkCore core, VkCommandBuffer cmd, long image, int aspect,
+			int oldLayout, int newLayout, int mips, int layers) {
 		try (MemoryStack stack = stackPush()) {
 			VkImageMemoryBarrier2.Buffer barrier = VkImageMemoryBarrier2.calloc(1, stack);
 			barrier.get(0).sType$Default()
@@ -833,7 +1028,8 @@ public final class VkCore implements AutoCloseable {
 					.srcQueueFamilyIndex(VK_QUEUE_FAMILY_IGNORED).dstQueueFamilyIndex(VK_QUEUE_FAMILY_IGNORED)
 					.image(image);
 			barrier.get(0).subresourceRange().set(aspect, 0, mips, 0, layers);
-			VK13.vkCmdPipelineBarrier2(cmd, VkDependencyInfo.calloc(stack).sType$Default().pImageMemoryBarriers(barrier));
+			core.cmdPipelineBarrier2(cmd,
+					VkDependencyInfo.calloc(stack).sType$Default().pImageMemoryBarriers(barrier));
 		}
 	}
 

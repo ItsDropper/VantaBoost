@@ -37,7 +37,7 @@ public final class VkBoot {
                         LOGGER.info("Vulkan unavailable: {}. Using OpenGL.", reason);
                     } else {
                         active = true;
-                        LOGGER.info("Vulkan 1.3 device probe passed; selecting Vulkan for this launch.");
+                        LOGGER.info("Vulkan compatibility probe passed; selecting the negotiated Vulkan backend for this launch.");
                     }
                 }
             } catch (Throwable error) {

@@ -327,7 +327,7 @@ final class VkStream {
 		try (MemoryStack stack = stackPush()) {
 			VkMemoryBarrier2.Buffer memory = VkMemoryBarrier2.calloc(1, stack);
 			memory.get(0).sType$Default().srcStageMask(srcStage).srcAccessMask(srcAccess).dstStageMask(dstStage).dstAccessMask(dstAccess);
-			vkCmdPipelineBarrier2(cmd(), VkDependencyInfo.calloc(stack).sType$Default().pMemoryBarriers(memory));
+			core.cmdPipelineBarrier2(cmd(), VkDependencyInfo.calloc(stack).sType$Default().pMemoryBarriers(memory));
 		}
 	}
 
@@ -446,7 +446,7 @@ final class VkStream {
 				info.pDepthAttachment(attachment);
 			}
 			renderProfile = beginGpuProfile(PROFILE_GRAPHICS);
-			vkCmdBeginRendering(commands, info);
+			core.cmdBeginRendering(commands, info);
 			statInstances++;
 		}
 		rendering = true;
@@ -499,7 +499,7 @@ final class VkStream {
 
 	void endRendering() {
 		if (rendering) {
-			vkCmdEndRendering(current.buffer);
+			core.cmdEndRendering(current.buffer);
 			endGpuProfile(renderProfile, PROFILE_GRAPHICS);
 			renderProfile = null;
 			rendering = false;
