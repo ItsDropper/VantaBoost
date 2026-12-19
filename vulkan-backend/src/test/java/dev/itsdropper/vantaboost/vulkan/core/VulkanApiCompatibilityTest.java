@@ -27,6 +27,19 @@ class VulkanApiCompatibilityTest {
     }
 
     @Test
+    void retriesOnlyIncompatibleDriverAtTheVulkanOneTwoBaseline() {
+        assertEquals(VK_API_VERSION_1_2,
+                VulkanApiCompatibility.lowerInstanceApiVersionAfterIncompatibleDriver(
+                        VK_API_VERSION_1_3, -9));
+        assertEquals(0,
+                VulkanApiCompatibility.lowerInstanceApiVersionAfterIncompatibleDriver(
+                        VK_API_VERSION_1_3, -3));
+        assertEquals(0,
+                VulkanApiCompatibility.lowerInstanceApiVersionAfterIncompatibleDriver(
+                        VK_API_VERSION_1_2, -9));
+    }
+
+    @Test
     void deviceApiIsBoundedByBothInstanceAndPhysicalDeviceVersions() {
         assertEquals(VK_API_VERSION_1_2,
                 VulkanApiCompatibility.effectiveDeviceApiVersion(VK_API_VERSION_1_3, VK_API_VERSION_1_2));

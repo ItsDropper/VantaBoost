@@ -56,6 +56,8 @@ public final class VkCore implements AutoCloseable {
 	public final boolean usesKhrDynamicRendering;
 	public final boolean usesKhrSynchronization2;
 	private static volatile int cachedLoaderApiVersion;
+	/** Instance API version that most recently passed the pre-window capability probe. */
+	private static volatile int cachedNegotiatedInstanceApiVersion;
 	private long surface;
 	public final long allocator;
 	public final long commandPool;
@@ -448,6 +450,10 @@ public final class VkCore implements AutoCloseable {
 
 	/** Highest API version supported by the loader, capped to the backend's tested maximum. */
 	public static int requestedInstanceApiVersion() {
+		int negotiatedVersion = cachedNegotiatedInstanceApiVersion;
+		if (negotiatedVersion != 0) {
+			return negotiatedVersion;
+		}
 		int loaderVersion = cachedLoaderApiVersion;
 		if (loaderVersion == 0) {
 			synchronized (VkCore.class) {
@@ -500,11 +506,29 @@ public final class VkCore implements AutoCloseable {
 			VkInstanceCreateInfo info = VkInstanceCreateInfo.calloc(stack).sType$Default()
 					.pApplicationInfo(app).ppEnabledExtensionNames(requiredExtensions);
 			PointerBuffer p = stack.mallocPointer(1);
-			int result = vkCreateInstance(info, null, p);
-			if (result != VK_SUCCESS) {
-				return "vkCreateInstance failed: " + VulkanApiCompatibility.describeVkResult(result)
-						+ " while requesting Vulkan " + VulkanApiCompatibility.formatVersion(requestedApiVersion);
+			int attemptedApiVersion = requestedApiVersion;
+			int result;
+			while (true) {
+				p.put(0, 0L);
+				app.apiVersion(attemptedApiVersion);
+				result = vkCreateInstance(info, null, p);
+				if (result == VK_SUCCESS) {
+					break;
+				}
+				int fallbackApiVersion = VulkanApiCompatibility.lowerInstanceApiVersionAfterIncompatibleDriver(
+						attemptedApiVersion, result);
+				if (fallbackApiVersion == 0) {
+					return "vkCreateInstance failed: " + VulkanApiCompatibility.describeVkResult(result)
+							+ " while requesting Vulkan "
+							+ VulkanApiCompatibility.formatVersion(attemptedApiVersion);
+				}
+				System.err.println("[VantaBoost Vulkan] vkCreateInstance returned VK_ERROR_INCOMPATIBLE_DRIVER "
+						+ "for Vulkan " + VulkanApiCompatibility.formatVersion(attemptedApiVersion)
+						+ "; retrying with Vulkan "
+						+ VulkanApiCompatibility.formatVersion(fallbackApiVersion));
+				attemptedApiVersion = fallbackApiVersion;
 			}
+			cachedNegotiatedInstanceApiVersion = attemptedApiVersion;
 			VkInstance probe = new VkInstance(p.get(0), info);
 			try {
 				IntBuffer count = stack.mallocInt(1);

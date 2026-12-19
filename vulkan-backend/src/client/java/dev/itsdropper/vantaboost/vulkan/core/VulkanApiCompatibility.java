@@ -25,6 +25,17 @@ public final class VulkanApiCompatibility {
     }
 
     /** Vulkan 1.2 uses the KHR aliases for dynamic rendering and synchronization2. */
+    /**
+     * A failed 1.3 instance creation may be retried once at 1.2, but never below
+     * the backend's minimum supported API version.
+     */
+    public static int lowerInstanceApiVersionAfterIncompatibleDriver(int attemptedApiVersion, int result) {
+        if (result != -9 || attemptedApiVersion <= VK12.VK_API_VERSION_1_2) {
+            return 0;
+        }
+        return VK12.VK_API_VERSION_1_2;
+    }
+
     public static boolean requiresKhr13Extensions(int effectiveApiVersion) {
         return effectiveApiVersion >= VK12.VK_API_VERSION_1_2
                 && effectiveApiVersion < VK13.VK_API_VERSION_1_3;
