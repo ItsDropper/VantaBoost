@@ -30,8 +30,7 @@ public final class VulkanBackendClient implements ClientModInitializer {
         if (!Boolean.getBoolean("vantaboost.vulkan.preflight")) return;
         VulkanBackendPreflight.Result result = VulkanBackendPreflight.probe();
         if (result.supported()) {
-            LOGGER.info("Vulkan preflight passed: {} (Vulkan {}). OpenGL remains active.",
-                    result.deviceName(), result.apiVersionString());
+            LOGGER.info("Vulkan preflight passed: {}. OpenGL remains active.", result.reason());
         } else {
             LOGGER.warn("Vulkan preflight rejected this system: {}", result.reason());
         }

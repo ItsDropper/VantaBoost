@@ -1,7 +1,7 @@
 # Vulkan backend port
 
 **Target:** Minecraft 1.21.11, Fabric, Java 21  
-**Status:** Investigating an independent port; VantaBoost still uses Minecraft's OpenGL renderer.
+**Status:** Optional Vulkan backend and capability negotiation are implemented; end-to-end rendering and hardware compatibility validation remain pending.
 
 ## Correct target
 
@@ -71,8 +71,10 @@ OpenGL remains the fallback. No backend switch may happen after the window/conte
 - The PR adds an isolated Yarn-mapped Vulkan backend subproject for Minecraft 1.21.11, with a VantaBoost-owned opt-in bootstrap and nested Fabric-mod packaging.
 - The backend source includes the Vulkan device/resource/command/pipeline/presentation implementation and a Sodium 0.8.12 terrain adapter. The adapter is present in source, but it has not yet been validated against a live Sodium runtime.
 - The default OpenGL path remains available; Vulkan is opt-in via `-Dvantaboost.vulkan=true`.
-- Build, nested-jar loading, Vulkan launch, rendering correctness, lifecycle behavior, and performance remain unverified. No FPS improvement is claimed.
-- The main branch's separate Vulkan preflight remains intact. It must not be confused with successful initialization or rendering by the nested backend.
+- The compatibility gate negotiates the highest loader API up to Vulkan 1.3 and supports a Vulkan 1.2 route through `VK_KHR_dynamic_rendering` and `VK_KHR_synchronization2`. Vulkan 1.3 devices use the promoted core commands. Integrated GPUs are eligible when they satisfy the same feature, extension, and presentation checks.
+- Devices below Vulkan 1.2, or devices missing the required push-descriptor, dynamic-rendering, synchronization2, timeline-semaphore, host-query-reset, or shader-draw-parameters capabilities, remain on OpenGL.
+- The preflight validates a temporary instance, physical-device features/extensions, and queue presentation support. It does not create the logical device or swapchain, so it is not proof of successful rendering.
+- Build, nested-jar loading, Vulkan launch, rendering correctness, lifecycle behavior, and hardware compatibility remain unverified. No FPS improvement is claimed.
 
 ## Validation gates
 

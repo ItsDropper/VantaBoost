@@ -223,7 +223,7 @@ public final class VkGpuDevice implements GpuDevice {
 
 		// into the GENERAL layout, zeroed (contents are undefined in OpenGL; drivers there hand out zeros)
 		VkCommandBuffer commands = stream.beforeTransfer();
-		VkCore.layoutBarrier(commands, image.handle(), aspect, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_GENERAL, levels, layers);
+		VkCore.layoutBarrier(core, commands, image.handle(), aspect, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_GENERAL, levels, layers);
 		try (MemoryStack stack = stackPush()) {
 			VkImageSubresourceRange.Buffer range = VkImageSubresourceRange.calloc(1, stack);
 			range.get(0).set(aspect, 0, levels, 0, layers);

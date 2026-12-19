@@ -427,7 +427,7 @@ final class VkPresenter {
 		long image = core.swapImage(index);
 		VkCommandBuffer commands = stream.beforeTransfer();
 		stream.transferBarrier();
-		VkCore.layoutBarrier(commands, image, VK_IMAGE_ASPECT_COLOR_BIT, VK_IMAGE_LAYOUT_UNDEFINED,
+		VkCore.layoutBarrier(core, commands, image, VK_IMAGE_ASPECT_COLOR_BIT, VK_IMAGE_LAYOUT_UNDEFINED,
 				VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, 1);
 		try (MemoryStack stack = stackPush()) {
 			// to the screen upside down relative to memory: targets are laid out like OpenGL's
@@ -441,7 +441,7 @@ final class VkPresenter {
 			vkCmdBlitImage(commands, view.texture().image.handle(), VK_IMAGE_LAYOUT_GENERAL, image,
 					VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, blit, VK_FILTER_NEAREST);
 		}
-		VkCore.layoutBarrier(commands, image, VK_IMAGE_ASPECT_COLOR_BIT, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
+		VkCore.layoutBarrier(core, commands, image, VK_IMAGE_ASPECT_COLOR_BIT, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
 				VK_IMAGE_LAYOUT_PRESENT_SRC_KHR, 1, 1);
 		VkStream.Submission submission = stream.finish(acquireSemaphores[semaphore], rendered[index]);
 		acquireSerials[semaphore] = submission.serial();

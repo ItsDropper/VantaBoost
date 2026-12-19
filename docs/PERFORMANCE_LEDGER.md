@@ -1,3 +1,17 @@
+### [VB-COMPAT-01] Negotiate Vulkan 1.2 compatibility and preserve OpenGL fallback
+
+- Status: Implemented on feature branch — CI compilation and automated validation pending; real-driver validation required
+- Target Minecraft version: 1.21.11 with Fabric and LWJGL 3.3.3
+- Subsystem: Vulkan loader/device capability negotiation and command dispatch
+- Relevant source paths: `VkCore.java`, `VulkanApiCompatibility.java`, `VkStream.java`, `VkHiZ.java`, `VkPresenter.java`, and `VulkanBackendPreflight.java`
+- Root cause: The Vulkan bootstrap and preflight requested Vulkan 1.3 unconditionally. A Vulkan 1.2 loader could therefore fail instance creation before device capabilities were considered, even when the device exposed the KHR equivalents of dynamic rendering and synchronization2.
+- Mechanism: Query the loader's supported instance API version and cap the request at 1.3, with 1.2 as the current minimum. Compute the effective device API as the minimum of the requested instance and physical-device versions. On a 1.2 device, require and enable `VK_KHR_dynamic_rendering` and `VK_KHR_synchronization2`, query their feature structs, and dispatch the matching KHR command aliases. On 1.3 devices, use the promoted core feature structs and commands. Integrated GPUs are eligible when they pass the same functional checks. The probe reports the specific missing capability and leaves the OpenGL path selected when the Vulkan baseline is unavailable.
+- Compatibility boundary: This is not Vulkan 1.0/1.1 support and does not guarantee every Vulkan 1.2 GPU will pass. The renderer still requires `VK_KHR_push_descriptor`, shader draw parameters, timeline semaphores, host query reset, dynamic rendering, synchronization2, and a graphics/presentation queue. Mesh shaders remain optional.
+- Correctness constraints: The API selected for VMA must match the effective device API. Every 1.3-only command used by the current renderer must go through the selected core/KHR dispatch path. Do not select Vulkan after the Minecraft window has already been created with an OpenGL context; reject unsupported devices before window creation.
+- Validation plan: Run backend/root Gradle tests and client smoke tests; verify the nested backend JAR; run on at least one Vulkan 1.2 device using KHR aliases and one Vulkan 1.3 device using core commands; verify OpenGL fallback on missing loader, unsupported API, missing extension, missing feature, and absent presentation support. Then validate startup, resize, resource reload, terrain, and shutdown on real hardware.
+- Benchmark results: None. This is compatibility work, not an FPS optimization. No performance gain is claimed.
+- Rollback condition: Revert the Vulkan 1.2 path if KHR entry points or feature-chain validation fail on a conformant 1.2 driver, or if any visible rendering/synchronization regression appears. Keep OpenGL fallback regardless.
+
 ### [VB-90-P17] Restore indexed terrain as safe default after mesh-path hardware regression
 
 - Status: Implemented — automated validation pending; target-GPU mesh-path diagnosis remains open

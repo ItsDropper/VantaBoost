@@ -272,7 +272,7 @@ final class VkHiZ implements AutoCloseable {
         for (int mip = 0; mip < mipCount; mip++) {
             mipViews[mip] = core.createView(image, VK_IMAGE_ASPECT_COLOR_BIT, mip, 1, false);
         }
-        VkCore.layoutBarrier(stream.cmd(), image.handle(), VK_IMAGE_ASPECT_COLOR_BIT,
+        VkCore.layoutBarrier(core, stream.cmd(), image.handle(), VK_IMAGE_ASPECT_COLOR_BIT,
                 VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_GENERAL, mipCount, 1);
 
         if (oldImage != null) {
@@ -288,7 +288,7 @@ final class VkHiZ implements AutoCloseable {
         core.destroy(oldImage);
     }
 
-    private static void imageBarrier(VkCommandBuffer commands, long image, int aspect, int baseMip, int levelCount,
+    private void imageBarrier(VkCommandBuffer commands, long image, int aspect, int baseMip, int levelCount,
             long srcStage, long srcAccess, long dstStage, long dstAccess) {
         try (MemoryStack stack = stackPush()) {
             VkImageMemoryBarrier2.Buffer barrier = VkImageMemoryBarrier2.calloc(1, stack);
@@ -298,7 +298,7 @@ final class VkHiZ implements AutoCloseable {
                     .srcQueueFamilyIndex(VK_QUEUE_FAMILY_IGNORED).dstQueueFamilyIndex(VK_QUEUE_FAMILY_IGNORED)
                     .image(image);
             barrier.get(0).subresourceRange().set(aspect, baseMip, levelCount, 0, 1);
-            vkCmdPipelineBarrier2(commands, VkDependencyInfo.calloc(stack).sType$Default().pImageMemoryBarriers(barrier));
+            core.cmdPipelineBarrier2(commands, VkDependencyInfo.calloc(stack).sType$Default().pImageMemoryBarriers(barrier));
         }
     }
 
