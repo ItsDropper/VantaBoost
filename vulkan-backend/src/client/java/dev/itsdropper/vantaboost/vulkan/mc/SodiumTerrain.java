@@ -173,7 +173,7 @@ public final class SodiumTerrain {
 			put2("u_TexCoordShrink", (float) (1.0 / 32768 - 1.0 / width / subTexels), (float) (1.0 / 32768 - 1.0 / height / subTexels));
 			put2("u_TexelSize", (float) (1.0 / width), (float) (1.0 / height));
 			put1("u_FadePeriodInv", (float) (1.0 / (client.options.chunkSectionFadeInTime().get() * 1000.0)));
-			putInt("u_UseRGSS", client.options.getTextureFiltering().get() == TextureFilteringMethod.RGSS ? 1 : 0);
+			putInt("u_UseRGSS", client.options.textureFiltering().get() == TextureFilteringMethod.RGSS ? 1 : 0);
 			put4("u_FogColor", fog.red(), fog.green(), fog.blue(), fog.alpha());
 			put2("u_EnvironmentFog", fog.environmentalStart(), fog.environmentalEnd());
 			put2("u_RenderFog", fog.renderStart(), fog.renderEnd());
