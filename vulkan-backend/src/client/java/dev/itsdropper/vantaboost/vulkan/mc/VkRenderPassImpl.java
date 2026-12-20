@@ -32,7 +32,7 @@ final class VkRenderPassImpl implements RenderPassBackend {
 	int scissorY;
 	int scissorWidth;
 	int scissorHeight;
-	private final UniformUploader uploader = this::setUniform;
+	private final RenderPass.UniformUploader uploader = this::setUniform;
 	private boolean closed;
 
 	@Override

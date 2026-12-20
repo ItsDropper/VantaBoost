@@ -114,6 +114,11 @@ public final class VkGpuDevice implements GpuDeviceBackend {
 
 	// ---------------------------------------------------------------- frame
 
+	@Override
+	public void presentFrame() {
+		endFrame();
+	}
+
 	public void endFrame() {
 		presenter.endFrame();
 		invalidateHiZ();
