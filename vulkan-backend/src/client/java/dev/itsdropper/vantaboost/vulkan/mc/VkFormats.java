@@ -136,7 +136,7 @@ final class VkFormats {
 	}
 
 	/** Quads and lines arrive as triangles (their index buffers say how), as in the OpenGL backend. */
-	static int topology(VertexFormat.DrawMode mode) {
+	static int topology(VertexFormat.Mode mode) {
 		return switch (mode) {
 			case LINES, QUADS, TRIANGLES -> VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST;
 			case DEBUG_LINES -> VK_PRIMITIVE_TOPOLOGY_LINE_LIST;

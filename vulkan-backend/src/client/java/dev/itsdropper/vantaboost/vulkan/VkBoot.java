@@ -61,7 +61,7 @@ public final class VkBoot {
     public static GpuDevice createDevice(long window, int debugVerbosity, boolean sync,
                                          ShaderSource shaderSources, boolean renderDebugLabels) {
         if (!active()) {
-            return new GlBackend(window, debugVerbosity, sync, shaderSources, renderDebugLabels);
+            return new GlDevice(window, debugVerbosity, sync, shaderSources, renderDebugLabels);
         }
         Path cache = FabricLoader.getInstance().getGameDir().resolve(".vantaboost").resolve("cache");
         try {

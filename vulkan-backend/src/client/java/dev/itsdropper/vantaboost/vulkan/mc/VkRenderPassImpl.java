@@ -145,11 +145,11 @@ final class VkRenderPassImpl implements RenderPass {
 	}
 
 	@Override
-	public <T> void drawMultipleIndexed(Collection<RenderPass.RenderObject<T>> objects, GpuBuffer defaultIndexBuffer,
+	public <T> void drawMultipleIndexed(Collection<RenderPass.Draw<T>> objects, GpuBuffer defaultIndexBuffer,
 			VertexFormat.IndexType defaultType, Collection<String> validationSkippedUniforms, T context) {
 		checkOpen();
 		VertexFormat.IndexType fallback = defaultType == null ? VertexFormat.IndexType.SHORT : defaultType;
-		for (RenderPass.RenderObject<T> object : objects) {
+		for (RenderPass.Draw<T> object : objects) {
 			VertexFormat.IndexType type = object.indexType() == null ? fallback : object.indexType();
 			setIndexBuffer(object.indexBuffer() == null ? defaultIndexBuffer : object.indexBuffer(), type);
 			setVertexBuffer(object.slot(), object.vertexBuffer());

@@ -514,7 +514,7 @@ final class VkCommandEncoderImpl implements CommandEncoder {
 			throw new IllegalArgumentException("Copy source is not large enough");
 		}
 		int channels = source.format().components();
-		long first = source.imageId() + ((long) skipRows * source.getWidth() + skipPixels) * channels;
+		long first = source.getPointer() + ((long) skipRows * source.getWidth() + skipPixels) * channels;
 		upload((VkGpuTexture) target, first, (long) source.getWidth() * channels, channels, mipLevel, depth, x, y, width, height);
 	}
 

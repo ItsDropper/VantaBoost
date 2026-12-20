@@ -159,21 +159,21 @@ public final class SodiumTerrain {
 		@Override
 		public void setupState(TerrainRenderPass pass, FogParameters fog, GpuSampler blockSampler) {
 			RenderTarget target = pass.getTarget();
-			color = (VkGpuTextureView) target.getColorAttachmentView();
-			depth = (VkGpuTextureView) target.getDepthAttachmentView();
+			color = (VkGpuTextureView) target.getColorTextureView();
+			depth = (VkGpuTextureView) target.getDepthTextureView();
 			Minecraft client = Minecraft.getInstance();
 			GpuTextureView atlas = pass.getAtlas();
 			blocks = new VkRenderPassImpl.Texture((VkGpuTextureView) atlas, (VkGpuSampler) blockSampler);
-			light = new VkRenderPassImpl.Texture((VkGpuTextureView) client.gameRenderer.getLightmapTextureManager().getGlTextureView(),
-					(VkGpuSampler) RenderSystem.getSamplerCache().get(FilterMode.LINEAR));
+			light = new VkRenderPassImpl.Texture((VkGpuTextureView) client.gameRenderer.lightTexture().getTextureView(),
+					(VkGpuSampler) RenderSystem.getSamplerCache().getClampToEdge(FilterMode.LINEAR));
 
 			double width = atlas.getWidth(0);
 			double height = atlas.getHeight(0);
 			double subTexels = 1 << device.core.limits.subTexelPrecisionBits();
 			put2("u_TexCoordShrink", (float) (1.0 / 32768 - 1.0 / width / subTexels), (float) (1.0 / 32768 - 1.0 / height / subTexels));
 			put2("u_TexelSize", (float) (1.0 / width), (float) (1.0 / height));
-			put1("u_FadePeriodInv", (float) (1.0 / (client.options.getChunkFade().getValue() * 1000.0)));
-			putInt("u_UseRGSS", client.options.textureFiltering().get() == TextureFilteringMethod.RGSS ? 1 : 0);
+			put1("u_FadePeriodInv", (float) (1.0 / (client.options.chunkSectionFadeInTime().get() * 1000.0)));
+			putInt("u_UseRGSS", client.options.getTextureFiltering().get() == TextureFilteringMethod.RGSS ? 1 : 0);
 			put4("u_FogColor", fog.red(), fog.green(), fog.blue(), fog.alpha());
 			put2("u_EnvironmentFog", fog.environmentalStart(), fog.environmentalEnd());
 			put2("u_RenderFog", fog.renderStart(), fog.renderEnd());
