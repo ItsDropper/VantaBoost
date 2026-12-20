@@ -21,12 +21,16 @@ jobs:
           JAR=$(ls ~/.gradle/caches/fabric-loom/$MC/minecraft-client.jar)
           echo "JAR=$JAR"
           echo "=====API-BEGIN====="
-          find ~/.gradle -name "lwjgl-3*.jar" -o -name "lwjgl-glfw*.jar" -o -name "lwjgl-sdl*.jar" | sed 's#.*/##' | sort -u
-          for c in com.mojang.blaze3d.systems.GpuBackend com.mojang.blaze3d.systems.GpuDeviceBackend com.mojang.blaze3d.systems.CommandEncoderBackend com.mojang.blaze3d.systems.RenderPassBackend com.mojang.blaze3d.systems.CommandEncoder com.mojang.blaze3d.systems.RenderPass com.mojang.blaze3d.platform.BackendOptions com.mojang.blaze3d.opengl.GlBackend com.mojang.blaze3d.systems.BackendCreationException; do
-            echo "--- $c"; javap -p -cp "$JAR" $c 2>&1 | grep -v "private\|lambda\$" | cut -c1-230 || true
+          D=$(mktemp -d); (cd $D && unzip -q "$JAR")
+          echo "--- referrers of GlBackend"
+          grep -rl "com/mojang/blaze3d/opengl/GlBackend" $D | sed "s#$D/##"
+          for f in $(grep -rl "com/mojang/blaze3d/opengl/GlBackend" $D | sed "s#$D/##; s#.class##; s#/#.#g" | grep -v "opengl.GlBackend$"); do
+            echo "--- code $f"; javap -p -c -cp "$JAR" "$f" | grep -B8 -A8 "GlBackend" | cut -c1-200 | head -60
           done
-          echo "--- Window ctor/create"
-          javap -p -cp "$JAR" com.mojang.blaze3d.platform.Window | grep -E "createGlfwWindow|Window\(|createWindow|BackendOptions|GpuBackend" | cut -c1-260 || true
-          echo "--- Minecraft/initBackend usage"
-          javap -p -c -cp "$JAR" com.mojang.blaze3d.systems.RenderSystem | grep -E "initBackendSystem|GpuBackend|invoke.*Backend" | head -20 || true
+          echo "--- GlBackend.createDevice"
+          javap -p -c -cp "$JAR" com.mojang.blaze3d.opengl.GlBackend | sed -n '/createDevice/,$p' | cut -c1-200 | head -60
+          echo "--- Window.updateDisplay"
+          javap -p -c -cp "$JAR" com.mojang.blaze3d.platform.Window | sed -n '/void updateDisplay/,/return/p' | cut -c1-200 | head -40
+          echo "--- GpuDebugOptions"
+          javap -p -cp "$JAR" com.mojang.blaze3d.shaders.GpuDebugOptions | cut -c1-200
           echo "=====API-END====="
