@@ -1,5 +1,5 @@
 plugins {
-    id "net.fabricmc.fabric-loom-remap" version "${loom_version}"
+    id "net.fabricmc.fabric-loom" version "${loom_version}"
 }
 
 version = project.mod_version
@@ -16,22 +16,19 @@ repositories {
 
 dependencies {
     minecraft "com.mojang:minecraft:${project.minecraft_version}"
-    mappings loom.officialMojangMappings()
 
-    modImplementation "net.fabricmc:fabric-loader:${project.loader_version}"
+    implementation "net.fabricmc:fabric-loader:${project.loader_version}"
 
     // The backend is registered as a separate development mod below. Production
     // nesting is handled by the dedicated packaging task, not a configuration-time
     // project-JAR dependency (which Loom tries to inspect before it exists).
-    modCompileOnly "io.github.llamalad7:mixinextras-fabric:0.5.0"
+    compileOnly "io.github.llamalad7:mixinextras-fabric:0.5.0"
     annotationProcessor "io.github.llamalad7:mixinextras-fabric:0.5.0"
 
 
     testImplementation "org.junit.jupiter:junit-jupiter:5.12.2"
     testRuntimeOnly "org.junit.platform:junit-platform-launcher:1.12.2"
 }
-
-evaluationDependsOn(":vulkan-backend")
 
 loom {
     splitEnvironmentSourceSets()
@@ -45,27 +42,6 @@ loom {
 }
 
 
-// Build the backend as its own remapped Fabric mod, then make it available in
-// both the development run directory and the distributable VantaBoost jar.
-def vulkanBackendJar = project(":vulkan-backend").tasks.named("remapJar")
-tasks.named("jar") {
-    dependsOn vulkanBackendJar
-    from(vulkanBackendJar.flatMap { it.archiveFile }) {
-        into "META-INF/jars"
-        rename { "vantaboost-vulkan-0.1.0.jar" }
-    }
-}
-tasks.matching { it.name == "runClient" }.configureEach {
-    dependsOn vulkanBackendJar
-    doFirst {
-        copy {
-            from(vulkanBackendJar.get().archiveFile)
-            into file("run/mods")
-            rename { "vantaboost-vulkan-0.1.0.jar" }
-        }
-    }
-}
-
 processResources {
     inputs.property "version", project.version
 
@@ -76,14 +52,14 @@ processResources {
 
 java {
     toolchain {
-        languageVersion = JavaLanguageVersion.of(21)
+        languageVersion = JavaLanguageVersion.of(25)
     }
 
     withSourcesJar()
 }
 
 tasks.withType(JavaCompile).configureEach {
-    options.release = 21
+    options.release = 25
     options.encoding = "UTF-8"
 }
 
@@ -147,18 +123,10 @@ tasks.named("check") {
 }
 
 tasks.matching { it.name == "runClient" }.configureEach {
-    if (providers.gradleProperty("vantaboostVulkanPreflight").map { it.toBoolean() }.getOrElse(false)) {
-        jvmArgs "-Dvantaboost.vulkan.preflight=true"
-    }
-
     if (providers.gradleProperty("vantaboostDiagnostics").map { it.toBoolean() }.getOrElse(false)) {
         jvmArgs "-Dvantaboost.enableEntityOcclusion=true", "-Dvantaboost.enableBlockEntityOcclusion=true",
                 "-Dvantaboost.profileEntityOcclusion=true", "-Dvantaboost.profileBlockEntityOcclusion=true",
                 "-Dvantaboost.profileParticleExtraction=true"
-    }
-
-    if (providers.gradleProperty("vantaboostVulkanStats").map { it.toBoolean() }.getOrElse(false)) {
-        jvmArgs "-Dvantaboost.vulkan.stats=true"
     }
 
     if (providers.gradleProperty("vantaboostGpuTime").map { it.toBoolean() }.getOrElse(false)) {

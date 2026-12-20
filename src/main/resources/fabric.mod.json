@@ -9,9 +9,6 @@
   ],
   "license": "MIT",
   "environment": "client",
-  "jars": [
-    { "file": "META-INF/jars/vantaboost-vulkan-0.1.0.jar" }
-  ],
   "mixins": [
     {
       "config": "vantaboost.client.mixins.json",
@@ -30,8 +27,8 @@
     ]
   },
   "depends": {
-    "fabricloader": ">=0.18.1",
-    "minecraft": "~1.21.11",
-    "java": ">=21"
+    "fabricloader": ">=0.18.4",
+    "minecraft": "~26.1",
+    "java": ">=25"
   }
 }

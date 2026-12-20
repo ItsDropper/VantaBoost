@@ -3,7 +3,7 @@
   "minVersion": "0.8",
   "package": "dev.itsdropper.vantaboost.mixin",
   "plugin": "dev.itsdropper.vantaboost.mixin.VantaBoostMixinPlugin",
-  "compatibilityLevel": "JAVA_21",
+  "compatibilityLevel": "JAVA_25",
   "mixins": [
     "EntityRendererOcclusionMixin",
     "LivingEntityRendererNameTagInvoker",
