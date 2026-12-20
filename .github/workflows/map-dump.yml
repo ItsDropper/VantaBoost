@@ -16,21 +16,35 @@ jobs:
       - run: gradle --no-daemon :vulkan-backend:compileJava compileJava || true
       - name: Join
         run: |
-          find ~/.gradle/caches/fabric-loom -name "*.tiny" | head -20
           python3 - <<'PY'
-          import glob,os
-          files=[f for f in glob.glob(os.path.expanduser('~/.gradle/caches/fabric-loom/**/*.tiny'),recursive=True)]
+          import re,glob,os,subprocess
+          base=os.path.expanduser('~/.gradle/caches/fabric-loom/1.21.11/')
           def load(f):
-              L=open(f).read().split('\n'); h=L[0].split('\t'); ns=h[3:]
-              cls={};mem={}
-              cur=None
+              L=open(f).read().split('\n'); ns=L[0].split('\t')[3:]
+              cls={}; mem={}; cur=None
               for l in L[1:]:
-                  p=l.split('\t')
-                  if p[0]=='c': cur=p[1:]; cls[cur[ns.index('intermediary')] if 'intermediary' in ns else cur[0]]=dict(zip(ns,cur))
-                  elif len(p)>1 and p[0]=='' and p[1] in('m','f') and cur:
-                      names=dict(zip(ns,p[3:]))
-                      mem[(p[1],names.get('intermediary'))]=(dict(zip(ns,cur)).get('named'),p[2],names)
-              return ns,cls,mem
-          infos=[(f,)+load(f) for f in files]
-          for f,ns,c,m in infos: print('FILE',f,ns,len(c),len(m))
+                  if not l: continue
+                  t=l.split('\t')
+                  if t[0]=='c':
+                      cur=dict(zip(ns,t[1:])); cls[cur['intermediary']]=cur
+                  elif t[0]=='' and t[1] in('m','f'):
+                      n=dict(zip(ns,t[3:])); mem.setdefault(cur['intermediary'],[]).append((t[1],t[2],n))
+              return cls,mem
+          yc,ym=load(base+'net.fabricmc.yarn.1_21_11.1.21.11+build.6-v2/mappings.tiny')
+          mc,mm=load(base+'loom.mappings.1_21_11.layered+hash.2198-v2/mappings.tiny')
+          src=''
+          for f in glob.glob('vulkan-backend/src/**/*.java',recursive=True): src+=open(f).read()
+          ids=set(re.findall(r'[A-Za-z_][A-Za-z0-9_]*',src))
+          print('=====API-BEGIN=====')
+          for i,c in yc.items():
+              short=c['named'].split('/')[-1].split('$')[0]
+              if c['named'].startswith('net/minecraft/') and short in ids:
+                  m=mc.get(i)
+                  if m and m['named']!=c['named'] or True:
+                      print('CLASS',c['named'],'->',m['named'] if m else None)
+                  mmem={(k,n['intermediary']):n['named'] for k,d,n in mm.get(i,[])}
+                  for k,d,n in ym.get(i,[]):
+                      if n['named'] in ids and mmem.get((k,n['intermediary'])) not in (None,n['named']):
+                          print('  ',k,n['named'],'->',mmem[(k,n['intermediary'])],d)
+          print('=====API-END=====')
           PY
