@@ -5,12 +5,7 @@
   "plugin": "dev.itsdropper.vantaboost.vulkan.mixin.VkMixinPlugin",
   "compatibilityLevel": "JAVA_25",
   "client": [
-    "GlStateSettersMixin",
-    "RedirectClientMixin",
-    "RedirectRenderSystemMixin",
-    "RedirectTrenderScissorsMixin",
-    "RedirectTrenderScreenMixin",
-    "RedirectWindowMixin",
+    "MinecraftBackendMixin",
     "VertexFormatAlignMixin"
   ],
   "injectors": {

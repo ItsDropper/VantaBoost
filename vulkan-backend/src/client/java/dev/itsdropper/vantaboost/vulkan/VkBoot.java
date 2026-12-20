@@ -1,16 +1,10 @@
 package dev.itsdropper.vantaboost.vulkan;
 
-import com.mojang.blaze3d.opengl.GlStateManager;
-import com.mojang.blaze3d.systems.GpuDevice;
 import dev.itsdropper.vantaboost.vulkan.core.VkCore;
 import dev.itsdropper.vantaboost.vulkan.mc.VkGpuDevice;
 import net.fabricmc.loader.api.FabricLoader;
-import com.mojang.blaze3d.opengl.GlDevice;
 import com.mojang.blaze3d.shaders.ShaderSource;
-import org.lwjgl.glfw.GLFW;
 import org.lwjgl.glfw.GLFWVulkan;
-import org.lwjgl.opengl.GL11;
-import org.lwjgl.opengl.GL32C;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -21,7 +15,6 @@ public final class VkBoot {
     private static final Logger LOGGER = LoggerFactory.getLogger("vantaboost-vulkan");
     private static Boolean active;
     private static VkGpuDevice device;
-    private static boolean vsync;
 
     private VkBoot() {}
 
@@ -51,21 +44,10 @@ public final class VkBoot {
         return device;
     }
 
-    public static long createWindow(int width, int height, CharSequence title, long monitor, long share) {
-        if (active()) {
-            GLFW.glfwWindowHint(GLFW.GLFW_CLIENT_API, GLFW.GLFW_NO_API);
-        }
-        return GLFW.glfwCreateWindow(width, height, title, monitor, share);
-    }
-
-    public static GpuDevice createDevice(long window, int debugVerbosity, boolean sync,
-                                         ShaderSource shaderSources, boolean renderDebugLabels) {
-        if (!active()) {
-            return new GlDevice(window, debugVerbosity, sync, shaderSources, renderDebugLabels);
-        }
+    public static VkGpuDevice createDevice(long window, ShaderSource shaderSources) {
         Path cache = FabricLoader.getInstance().getGameDir().resolve(".vantaboost").resolve("cache");
         try {
-            device = new VkGpuDevice(window, shaderSources, vsync, cache);
+            device = new VkGpuDevice(window, shaderSources, true, cache);
             LOGGER.info("VantaBoost Vulkan renderer initialized: {}", device.getImplementationInformation());
             return device;
         } catch (Throwable error) {
@@ -73,37 +55,6 @@ public final class VkBoot {
             throw new IllegalStateException("VantaBoost Vulkan initialization failed; remove -Dvantaboost.vulkan=true to launch with OpenGL", error);
         }
     }
-
-    public static void swapBuffers(long window) {
-        if (device == null) GLFW.glfwSwapBuffers(window);
-        else device.endFrame();
-    }
-
-    public static void swapInterval(int interval) {
-        if (active != null && active) {
-            vsync = interval != 0;
-            if (device != null) device.setVsync(vsync);
-        } else {
-            GLFW.glfwSwapInterval(interval);
-        }
-    }
-
-    public static void bindFramebuffer(int target, int framebuffer) {
-        if (device == null) GlStateManager._glBindFramebuffer(target, framebuffer);
-    }
-
-    public static void glEnable(int cap) { if (device == null) GL11.glEnable(cap); }
-    public static void glDisable(int cap) { if (device == null) GL11.glDisable(cap); }
-    public static void glScissor(int x, int y, int width, int height) {
-        if (device == null) GL11.glScissor(x, y, width, height);
-    }
-    public static long glFenceSync(int condition, int flags) {
-        return device == null ? GL32C.glFenceSync(condition, flags) : 1L;
-    }
-    public static int glClientWaitSync(long sync, int flags, long timeout) {
-        return device == null ? GL32C.glClientWaitSync(sync, flags, timeout) : GL32C.GL_ALREADY_SIGNALED;
-    }
-    public static void glDeleteSync(long sync) { if (device == null) GL32C.glDeleteSync(sync); }
 
     public static void closed() {
         device = null;

@@ -7,12 +7,13 @@ import com.mojang.blaze3d.buffers.GpuBuffer;
 import com.mojang.blaze3d.buffers.GpuBufferSlice;
 import com.mojang.blaze3d.pipeline.RenderPipeline;
 import com.mojang.blaze3d.systems.RenderPass;
+import com.mojang.blaze3d.systems.RenderPassBackend;
 import com.mojang.blaze3d.textures.GpuTextureView;
 import com.mojang.blaze3d.vertex.VertexFormat;
 import com.mojang.blaze3d.textures.GpuSampler;
 
 /** What one of Minecraft's passes has set; drawing goes through the encoder. */
-final class VkRenderPassImpl implements RenderPass {
+final class VkRenderPassImpl implements RenderPassBackend {
 
 	record Texture(VkGpuTextureView view, VkGpuSampler sampler) {
 	}

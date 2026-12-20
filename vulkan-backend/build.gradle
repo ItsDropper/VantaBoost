@@ -38,18 +38,18 @@ dependencies {
     implementation "net.fabricmc:fabric-loader:${loader_version}"
 
     // Match Minecraft 1.21.11's bundled LWJGL ABI.
-    implementation "org.lwjgl:lwjgl-vulkan:3.3.3"
-    implementation "org.lwjgl:lwjgl-shaderc:3.3.3"
-    implementation "org.lwjgl:lwjgl-vma:3.3.3"
-    include "org.lwjgl:lwjgl-vulkan:3.3.3"
-    include "org.lwjgl:lwjgl-shaderc:3.3.3"
-    include "org.lwjgl:lwjgl-vma:3.3.3"
+    implementation "org.lwjgl:lwjgl-vulkan:3.4.1"
+    implementation "org.lwjgl:lwjgl-shaderc:3.4.1"
+    implementation "org.lwjgl:lwjgl-vma:3.4.1"
+    include "org.lwjgl:lwjgl-vulkan:3.4.1"
+    include "org.lwjgl:lwjgl-shaderc:3.4.1"
+    include "org.lwjgl:lwjgl-vma:3.4.1"
 
     for (platform in ["natives-windows", "natives-linux"]) {
-        runtimeOnly "org.lwjgl:lwjgl-shaderc:3.3.3:${platform}"
-        runtimeOnly "org.lwjgl:lwjgl-vma:3.3.3:${platform}"
-        include "org.lwjgl:lwjgl-shaderc:3.3.3:${platform}"
-        include "org.lwjgl:lwjgl-vma:3.3.3:${platform}"
+        runtimeOnly "org.lwjgl:lwjgl-shaderc:3.4.1:${platform}"
+        runtimeOnly "org.lwjgl:lwjgl-vma:3.4.1:${platform}"
+        include "org.lwjgl:lwjgl-shaderc:3.4.1:${platform}"
+        include "org.lwjgl:lwjgl-vma:3.4.1:${platform}"
     }
 }
 
