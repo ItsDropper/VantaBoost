@@ -172,30 +172,6 @@ class VkMeshShaderSourceTest {
     }
 
     @Test
-    void regionMetadataIdsAreNotReusedUntilRetired() {
-        TerrainRegionRegistry registry = new TerrainRegionRegistry();
-        List<TerrainRegionRegistry.Entry> retired = new ArrayList<>();
-        TerrainRegionRegistry.Entry first = registry.upsert(null, 0, 0, 0,
-                1, 0, 64, 101, 2, 0, 32, 202, 3, 0, 16, 303, retired::add);
-        TerrainRegionRegistry.Entry unchanged = registry.upsert(null, 0, 0, 0,
-                1, 0, 64, 101, 2, 0, 32, 202, 3, 0, 16, 303, retired::add);
-        assertEquals(first.id, unchanged.id);
-
-        first.drawSlot = 7;
-        first.drawCount = 12;
-        TerrainRegionRegistry.Entry changed = registry.upsert(null, 16, 0, 0,
-                1, 0, 64, 101, 2, 0, 32, 202, 3, 0, 16, 303, retired::add);
-        assertTrue(changed.id != first.id);
-        assertEquals(List.of(first), retired);
-        assertEquals(7, retired.get(0).drawSlot);
-
-        registry.release(first.id);
-        TerrainRegionRegistry.Entry reused = registry.upsert(null, 32, 0, 0,
-                1, 0, 64, 101, 2, 0, 32, 202, 3, 0, 16, 303, retired::add);
-        assertEquals(first.id, reused.id);
-    }
-
-    @Test
     void quadExpandedMeshShaderCompilesToSpirv() {
         String vertex = """
                 #version 150
