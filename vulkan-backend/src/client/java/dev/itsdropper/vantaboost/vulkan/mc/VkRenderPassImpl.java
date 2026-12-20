@@ -35,6 +35,11 @@ final class VkRenderPassImpl implements RenderPassBackend {
 	private final UniformUploader uploader = this::setUniform;
 	private boolean closed;
 
+	@Override
+	public boolean isClosed() {
+		return closed;
+	}
+
 	/** Colour attachments 1.. of a multi-target pass, null for a plain one. */
 	VkGpuTextureView[] extra;
 	/** All colour formats of a multi-target pass, and their variant key. */

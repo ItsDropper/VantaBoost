@@ -1,6 +1,6 @@
 package dev.itsdropper.vantaboost.vulkan.mc;
 
-import com.mojang.blaze3d.platform.DepthTestFunction;
+import com.mojang.blaze3d.platform.CompareOp;
 import com.mojang.blaze3d.textures.TextureFormat;
 import com.mojang.blaze3d.vertex.VertexFormat;
 import com.mojang.blaze3d.vertex.VertexFormatElement;
@@ -88,7 +88,7 @@ final class VkFormats {
 	 * {@code floatInput}: the shader reads it as floating point.
 	 */
 	static int attribute(VertexFormatElement element, int room, boolean floatInput) {
-		boolean normalized = element.usage() == VertexFormatElement.Usage.NORMAL || element.usage() == VertexFormatElement.Usage.COLOR;
+		boolean normalized = element.normalized();
 		int count = element.count();
 		// three-byte formats are optional on some cards: read the padding byte too where there is one
 		if (count == 3 && element.type().size() == 1 && room >= 4) {
@@ -147,13 +147,16 @@ final class VkFormats {
 		};
 	}
 
-	static int compare(DepthTestFunction function) {
-		return switch (function) {
-			case NO_DEPTH_TEST -> VK_COMPARE_OP_ALWAYS;
-			case EQUAL_DEPTH_TEST -> VK_COMPARE_OP_EQUAL;
-			case LESS_DEPTH_TEST -> VK_COMPARE_OP_LESS;
-			case GREATER_DEPTH_TEST -> VK_COMPARE_OP_GREATER;
-			default -> VK_COMPARE_OP_LESS_OR_EQUAL;
+	static int compare(CompareOp op) {
+		return switch (op) {
+			case ALWAYS_PASS -> VK_COMPARE_OP_ALWAYS;
+			case NEVER_PASS -> VK_COMPARE_OP_NEVER;
+			case EQUAL -> VK_COMPARE_OP_EQUAL;
+			case NOT_EQUAL -> VK_COMPARE_OP_NOT_EQUAL;
+			case LESS_THAN -> VK_COMPARE_OP_LESS;
+			case LESS_THAN_OR_EQUAL -> VK_COMPARE_OP_LESS_OR_EQUAL;
+			case GREATER_THAN -> VK_COMPARE_OP_GREATER;
+			case GREATER_THAN_OR_EQUAL -> VK_COMPARE_OP_GREATER_OR_EQUAL;
 		};
 	}
 

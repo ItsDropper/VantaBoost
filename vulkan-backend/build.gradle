@@ -24,7 +24,7 @@ loom {
 
 // Sodium terrain integration is built per Sodium release; it is added back for 26.x once a
 // matching Sodium API artifact is resolved.
-sourceSets.client.java.exclude("dev/itsdropper/vantaboost/vulkan/mixin/sodium/**", "dev/itsdropper/vantaboost/vulkan/VkSodium.java", "dev/itsdropper/vantaboost/vulkan/mc/Sodium*.java")
+sourceSets.client.java.exclude("dev/itsdropper/vantaboost/vulkan/mixin/sodium/**", "dev/itsdropper/vantaboost/vulkan/VkSodium.java", "dev/itsdropper/vantaboost/vulkan/mc/Sodium*.java", "dev/itsdropper/vantaboost/vulkan/mc/TerrainRegionRegistry.java")
 
 // Keep the optional Vanta Client bridge source in-tree, but out of this build until
 // its API artifact is published reliably. The Vulkan backend remains standalone.

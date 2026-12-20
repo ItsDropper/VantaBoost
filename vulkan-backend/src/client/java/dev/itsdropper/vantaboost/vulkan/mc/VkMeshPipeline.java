@@ -6,8 +6,9 @@ import java.nio.LongBuffer;
 import java.util.regex.Pattern;
 
 import com.mojang.blaze3d.pipeline.BlendFunction;
+import com.mojang.blaze3d.pipeline.ColorTargetState;
+import com.mojang.blaze3d.pipeline.DepthStencilState;
 import com.mojang.blaze3d.pipeline.RenderPipeline;
-import com.mojang.blaze3d.platform.LogicOp;
 import com.mojang.blaze3d.platform.PolygonMode;
 import dev.itsdropper.vantaboost.vulkan.core.ShaderCompiler;
 import dev.itsdropper.vantaboost.vulkan.core.VkCore;
@@ -530,23 +531,25 @@ final class VkMeshPipeline implements AutoCloseable {
 							? VK_POLYGON_MODE_LINE : VK_POLYGON_MODE_FILL)
 					.cullMode(state.isCull() ? VK_CULL_MODE_BACK_BIT : VK_CULL_MODE_NONE)
 					.frontFace(VK_FRONT_FACE_CLOCKWISE).lineWidth(1f);
-				if (state.getDepthBiasConstant() != 0 || state.getDepthBiasScaleFactor() != 0) {
-					raster.depthBiasEnable(true).depthBiasConstantFactor(state.getDepthBiasConstant())
-						.depthBiasSlopeFactor(state.getDepthBiasScaleFactor());
+				DepthStencilState depthState = state.getDepthStencilState();
+			if (depthState != null && (depthState.depthBiasConstant() != 0 || depthState.depthBiasScaleFactor() != 0)) {
+					raster.depthBiasEnable(true).depthBiasConstantFactor(depthState.depthBiasConstant())
+						.depthBiasSlopeFactor(depthState.depthBiasScaleFactor());
 				}
 				VkPipelineMultisampleStateCreateInfo multisample = VkPipelineMultisampleStateCreateInfo.calloc(stack).sType$Default()
 					.rasterizationSamples(VK_SAMPLE_COUNT_1_BIT);
-				boolean test = depthFormat != 0 && state.getDepthTestFunction() != com.mojang.blaze3d.platform.DepthTestFunction.NO_DEPTH_TEST;
+				boolean test = depthFormat != 0 && depthState != null;
 				VkPipelineDepthStencilStateCreateInfo depth = VkPipelineDepthStencilStateCreateInfo.calloc(stack).sType$Default()
-					.depthTestEnable(test).depthWriteEnable(test && state.isWriteDepth())
-					.depthCompareOp(VkFormats.compare(state.getDepthTestFunction()));
-				boolean logic = state.getColorLogic() == LogicOp.OR_REVERSE && core.logicOp;
+					.depthTestEnable(test).depthWriteEnable(test && depthState.writeDepth())
+					.depthCompareOp(test ? VkFormats.compare(depthState.depthTest()) : VK_COMPARE_OP_ALWAYS);
+				boolean logic = false;
+			ColorTargetState colorTarget = state.getColorTargetState();
 				VkPipelineColorBlendAttachmentState.Buffer attachment = VkPipelineColorBlendAttachmentState.calloc(1, stack);
-				attachment.get(0).colorWriteMask((state.isWriteColor()
+				attachment.get(0).colorWriteMask((colorTarget.writeRed() && colorTarget.writeGreen() && colorTarget.writeBlue()
 						? VK_COLOR_COMPONENT_R_BIT | VK_COLOR_COMPONENT_G_BIT | VK_COLOR_COMPONENT_B_BIT : 0)
-						| (state.isWriteAlpha() ? VK_COLOR_COMPONENT_A_BIT : 0));
-				if (!logic && state.getBlendFunction().isPresent()) {
-					BlendFunction blend = state.getBlendFunction().get();
+						| (colorTarget.writeAlpha() ? VK_COLOR_COMPONENT_A_BIT : 0));
+				if (!logic && colorTarget.blendFunction().isPresent()) {
+					BlendFunction blend = colorTarget.blendFunction().get();
 					attachment.get(0).blendEnable(true)
 							.srcColorBlendFactor(VkFormats.factor(blend.sourceColor().name()))
 							.dstColorBlendFactor(VkFormats.factor(blend.destColor().name()))

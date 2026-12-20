@@ -77,15 +77,20 @@ final class VkCommandEncoderImpl implements CommandEncoderBackend {
 		}
 	}
 
+	@Override
+	public boolean isInRenderPass() {
+		return passOpen;
+	}
+
 	// ---------------------------------------------------------------- render passes
 
 	@Override
-	public RenderPass createRenderPass(Supplier<String> label, GpuTextureView color, OptionalInt clearColor) {
+	public RenderPassBackend createRenderPass(Supplier<String> label, GpuTextureView color, OptionalInt clearColor) {
 		return createRenderPass(label, color, clearColor, null, OptionalDouble.empty());
 	}
 
 	@Override
-	public RenderPass createRenderPass(Supplier<String> label, GpuTextureView color, OptionalInt clearColor, GpuTextureView depth,
+	public RenderPassBackend createRenderPass(Supplier<String> label, GpuTextureView color, OptionalInt clearColor, GpuTextureView depth,
 			OptionalDouble clearDepth) {
 		checkNoPass();
 		if (color.isClosed() || depth != null && depth.isClosed()) {
@@ -459,7 +464,6 @@ final class VkCommandEncoderImpl implements CommandEncoderBackend {
 		stream.transferBarrier();
 	}
 
-	@Override
 	public GpuBuffer.MappedView mapBuffer(GpuBuffer buffer, boolean read, boolean write) {
 		return mapBuffer(buffer.slice(), read, write);
 	}
@@ -502,7 +506,6 @@ final class VkCommandEncoderImpl implements CommandEncoderBackend {
 
 	// ---------------------------------------------------------------- textures
 
-	@Override
 	public void writeToTexture(GpuTexture target, NativeImage source) {
 		writeToTexture(target, source, 0, 0, 0, 0, target.getWidth(0), target.getHeight(0), 0, 0);
 	}
