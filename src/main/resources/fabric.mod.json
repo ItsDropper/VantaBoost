@@ -9,6 +9,9 @@
   ],
   "license": "MIT",
   "environment": "client",
+  "jars": [
+    { "file": "META-INF/jars/vantaboost-vulkan-0.1.0.jar" }
+  ],
   "mixins": [
     {
       "config": "vantaboost.client.mixins.json",
