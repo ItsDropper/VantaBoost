@@ -17,7 +17,7 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 @Mixin(ParticleEngine.class)
 public abstract class ParticleEngineDiagnosticsMixin {
     @Inject(
-            method = "extract(Lnet/minecraft/client/renderer/state/ParticlesRenderState;Lnet/minecraft/client/renderer/culling/Frustum;Lnet/minecraft/client/Camera;F)V",
+            method = "extract(Lnet/minecraft/client/renderer/state/level/ParticlesRenderState;Lnet/minecraft/client/renderer/culling/Frustum;Lnet/minecraft/client/Camera;F)V",
             at = @At("HEAD")
     )
     private void vantaboost$beginParticleExtraction(
@@ -28,7 +28,7 @@ public abstract class ParticleEngineDiagnosticsMixin {
     }
 
     @Inject(
-            method = "extract(Lnet/minecraft/client/renderer/state/ParticlesRenderState;Lnet/minecraft/client/renderer/culling/Frustum;Lnet/minecraft/client/Camera;F)V",
+            method = "extract(Lnet/minecraft/client/renderer/state/level/ParticlesRenderState;Lnet/minecraft/client/renderer/culling/Frustum;Lnet/minecraft/client/Camera;F)V",
             at = @At("RETURN")
     )
     private void vantaboost$endParticleExtraction(

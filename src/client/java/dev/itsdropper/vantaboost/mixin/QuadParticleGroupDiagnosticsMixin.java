@@ -17,7 +17,7 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 @Mixin(QuadParticleGroup.class)
 public abstract class QuadParticleGroupDiagnosticsMixin {
     @Inject(
-            method = "extractRenderState(Lnet/minecraft/client/renderer/culling/Frustum;Lnet/minecraft/client/Camera;F)Lnet/minecraft/client/renderer/state/ParticleGroupRenderState;",
+            method = "extractRenderState(Lnet/minecraft/client/renderer/culling/Frustum;Lnet/minecraft/client/Camera;F)Lnet/minecraft/client/renderer/state/level/ParticleGroupRenderState;",
             at = @At("HEAD")
     )
     private void vantaboost$beginQuadParticleExtraction(
@@ -28,7 +28,7 @@ public abstract class QuadParticleGroupDiagnosticsMixin {
     }
 
     @Inject(
-            method = "extractRenderState(Lnet/minecraft/client/renderer/culling/Frustum;Lnet/minecraft/client/Camera;F)Lnet/minecraft/client/renderer/state/ParticleGroupRenderState;",
+            method = "extractRenderState(Lnet/minecraft/client/renderer/culling/Frustum;Lnet/minecraft/client/Camera;F)Lnet/minecraft/client/renderer/state/level/ParticleGroupRenderState;",
             at = @At("RETURN")
     )
     private void vantaboost$endQuadParticleExtraction(
@@ -39,7 +39,7 @@ public abstract class QuadParticleGroupDiagnosticsMixin {
     }
 
     @ModifyExpressionValue(
-            method = "extractRenderState(Lnet/minecraft/client/renderer/culling/Frustum;Lnet/minecraft/client/Camera;F)Lnet/minecraft/client/renderer/state/ParticleGroupRenderState;",
+            method = "extractRenderState(Lnet/minecraft/client/renderer/culling/Frustum;Lnet/minecraft/client/Camera;F)Lnet/minecraft/client/renderer/state/level/ParticleGroupRenderState;",
             at = @At(
                     value = "INVOKE",
                     target = "Lnet/minecraft/client/renderer/culling/Frustum;pointInFrustum(DDD)Z"

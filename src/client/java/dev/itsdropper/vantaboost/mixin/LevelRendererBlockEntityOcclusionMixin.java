@@ -15,7 +15,7 @@ import org.spongepowered.asm.mixin.Mixin;
 @Mixin(LevelRenderer.class)
 public abstract class LevelRendererBlockEntityOcclusionMixin {
     @WrapMethod(
-            method = "extractVisibleBlockEntities(Lnet/minecraft/client/Camera;FLnet/minecraft/client/renderer/state/LevelRenderState;)V"
+            method = "extractVisibleBlockEntities(Lnet/minecraft/client/Camera;FLnet/minecraft/client/renderer/state/level/LevelRenderState;)V"
     )
     private void vantaboost$trackBlockEntityExtraction(
             Camera camera, float partialTick, LevelRenderState renderState,
