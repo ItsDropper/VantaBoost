@@ -12,22 +12,20 @@ jobs:
       - uses: actions/setup-java@v4
         with: { distribution: temurin, java-version: "25" }
       - uses: gradle/actions/setup-gradle@v4
-        with: { gradle-version: "9.5.1" }
+        with: { gradle-version: "9.8.0" }
       - name: Resolve game jar
         run: gradle --no-daemon compileJava || true
       - name: Dump
         run: |
-          JAR=""
-          for j in $(find ~/.gradle -name "*.jar" -path "*minecraft*" 2>/dev/null); do
-            if unzip -l "$j" 2>/dev/null | grep -q "net/minecraft/client/Minecraft.class"; then
-              if javap -cp "$j" net.minecraft.client.renderer.LevelRenderer >/dev/null 2>&1; then JAR="$j"; break; fi
-            fi
-          done
+          MC=$(grep '^minecraft_version=' gradle.properties | cut -d= -f2)
+          JAR=$(ls ~/.gradle/caches/fabric-loom/$MC/minecraft-client.jar)
           echo "JAR=$JAR"
           echo "=====API-BEGIN====="
-          unzip -l "$JAR" | grep -E "client/renderer/state/level/(Level|Particle)" | awk '{print $4}'
-          for c in client.renderer.LevelRenderer client.particle.ParticleEngine client.renderer.state.level.ParticlesRenderState client.renderer.state.level.ParticleGroupRenderState client.particle.QuadParticleGroup client.multiplayer.ClientLevel client.renderer.blockentity.BlockEntityRenderDispatcher client.KeyboardHandler client.Minecraft client.renderer.entity.EntityRenderer client.renderer.entity.LivingEntityRenderer client.renderer.entity.MobRenderer client.renderer.culling.Frustum client.Camera client.renderer.blockentity.BlockEntityRenderer; do
-            echo "--- $c"; 
-            javap -p -cp "$JAR" net.minecraft.$c 2>&1 | grep -E "extract|runTick| tick\(|keyPress|setBlock|setServerVerified|syncBlockState|onSectionBecoming|onChunkLoaded|unload|tryExtract|shouldRender|shouldShowName|isVisible|pointInFrustum|position|getBoundingBoxForCulling|affectedByCulling|class |Error|finalizeRenderState|submit|scale|setupRotations|getRenderOffset|getShadow|Offscreen" || true
-          done
+          unzip -l "$JAR" | awk '{print $4}' | grep -E "^com/mojang/blaze3d/(vulkan|opengl|platform|systems)/[A-Za-z]+\.class$" | sed 's/.class$//' | tr / . | sort
+          echo "--- Window/SDL"
+          javap -p -cp "$JAR" com.mojang.blaze3d.platform.Window 2>&1 | grep -E "create|Window\(|swap|handle|glfw|sdl|Sdl|SDL|vsync" | cut -c1-200 || true
+          echo "--- RenderSystem"
+          javap -p -cp "$JAR" com.mojang.blaze3d.systems.RenderSystem 2>&1 | grep -E "initRenderer|getDevice|Backend|backend" | cut -c1-220 || true
+          echo "--- GpuDevice"
+          javap -p -cp "$JAR" com.mojang.blaze3d.systems.GpuDevice 2>&1 | cut -c1-200 || true
           echo "=====API-END====="
