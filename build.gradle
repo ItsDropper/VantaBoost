@@ -30,6 +30,8 @@ dependencies {
     testRuntimeOnly "org.junit.platform:junit-platform-launcher:1.12.2"
 }
 
+evaluationDependsOn(":vulkan-backend")
+
 loom {
     splitEnvironmentSourceSets()
 
@@ -41,6 +43,26 @@ loom {
     }
 }
 
+
+// Nest the Vulkan backend as its own Fabric mod in the distributable jar and the dev run directory.
+def vulkanBackendJar = project(":vulkan-backend").tasks.named("jar")
+tasks.named("jar") {
+    dependsOn vulkanBackendJar
+    from(vulkanBackendJar.flatMap { it.archiveFile }) {
+        into "META-INF/jars"
+        rename { "vantaboost-vulkan-0.1.0.jar" }
+    }
+}
+tasks.matching { it.name == "runClient" }.configureEach {
+    dependsOn vulkanBackendJar
+    doFirst {
+        copy {
+            from(vulkanBackendJar.get().archiveFile)
+            into file("run/mods")
+            rename { "vantaboost-vulkan-0.1.0.jar" }
+        }
+    }
+}
 
 processResources {
     inputs.property "version", project.version
