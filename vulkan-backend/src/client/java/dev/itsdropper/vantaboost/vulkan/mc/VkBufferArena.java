@@ -42,9 +42,11 @@ final class VkBufferArena implements AutoCloseable {
         final VkCore.Buffer buffer;
         final long deviceAddress;
         final TreeMap<Long, Long> free = new TreeMap<>();
+        final long size;
 
         Page(VkCore core, VkCore.Buffer buffer, long size) {
             this.buffer = buffer;
+            this.size = size;
             this.deviceAddress = core.bufferDeviceAddress(buffer.handle());
             free.put(0L, size);
         }
@@ -82,6 +84,17 @@ final class VkBufferArena implements AutoCloseable {
             }
             free.put(start, length);
         }
+
+        boolean isEmpty() {
+            return free.size() == 1 && free.firstEntry().getKey() == 0L && free.firstEntry().getValue() == size;
+        }
+    }
+
+    /** Fully free pages kept for reuse; any further empty page is returned to the device. */
+    static final int SPARE_EMPTY_PAGES = 1;
+
+    static boolean shouldReleasePage(boolean pageEmpty, int otherEmptyPages) {
+        return pageEmpty && otherEmptyPages >= SPARE_EMPTY_PAGES;
     }
 
     private final VkCore core;
@@ -116,7 +129,21 @@ final class VkBufferArena implements AutoCloseable {
 
     void release(Allocation allocation) {
         if (allocation == null) return;
-        allocation.page.release(allocation.offset, allocation.size);
+        if (closed) return;
+        Page page = allocation.page;
+        page.release(allocation.offset, allocation.size);
+        // Callers defer release() until the GPU is done with the allocation, so an empty page is
+        // unreferenced here. Without this, pages only ever accumulate over a long session.
+        if (page.isEmpty()) {
+            int otherEmpty = 0;
+            for (Page other : pages) {
+                if (other != page && other.isEmpty()) otherEmpty++;
+            }
+            if (shouldReleasePage(true, otherEmpty)) {
+                pages.remove(page);
+                core.destroy(page.buffer);
+            }
+        }
     }
 
     private static long align(long value) {
