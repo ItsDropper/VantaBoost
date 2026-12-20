@@ -1,0 +1,33 @@
+name: API dump
+on:
+  workflow_dispatch:
+  push:
+    branches: ["mc-26.*"]
+    paths: [".github/workflows/api-dump.yml"]
+jobs:
+  dump:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: "25" }
+      - uses: gradle/actions/setup-gradle@v4
+        with: { gradle-version: "9.5.1" }
+      - name: Resolve game jar
+        run: gradle --no-daemon compileJava || true
+      - name: Dump
+        run: |
+          JAR=""
+          for j in $(find ~/.gradle -name "*.jar" -path "*minecraft*" 2>/dev/null); do
+            if unzip -l "$j" 2>/dev/null | grep -q "net/minecraft/client/Minecraft.class"; then
+              if javap -cp "$j" net.minecraft.client.renderer.LevelRenderer >/dev/null 2>&1; then JAR="$j"; break; fi
+            fi
+          done
+          echo "JAR=$JAR"
+          echo "=====API-BEGIN====="
+          unzip -l "$JAR" | grep -E "client/renderer/state/|particle/" | awk '{print $4}' | head -150
+          for c in client.renderer.LevelRenderer client.particle.ParticleEngine client.renderer.state.ParticlesRenderState client.particle.QuadParticleGroup client.multiplayer.ClientLevel client.renderer.blockentity.BlockEntityRenderDispatcher client.KeyboardHandler client.Minecraft client.renderer.entity.EntityRenderer client.renderer.entity.LivingEntityRenderer client.renderer.entity.MobRenderer client.renderer.culling.Frustum client.Camera; do
+            echo "--- $c"
+            javap -p -cp "$JAR" net.minecraft.$c | grep -E "extract|runTick| tick\(|keyPress|setBlock|setServerVerified|syncBlockState|onSectionBecoming|onChunkLoaded|unload|tryExtract|shouldRender|shouldShowName|isVisible|pointInFrustum|position|getBoundingBoxForCulling|affectedByCulling|class "
+          done
+          echo "=====API-END====="
