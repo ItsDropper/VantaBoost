@@ -22,7 +22,7 @@ jobs:
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
         with:
-          gradle-version: "9.6.0"
+          gradle-version: "9.8.0"
       - name: Build and test with Gradle performance profiling
         run: gradle --no-daemon --profile clean build
       - name: Capture CI benchmark environment
