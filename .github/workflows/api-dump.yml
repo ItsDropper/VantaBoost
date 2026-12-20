@@ -21,12 +21,8 @@ jobs:
           JAR=$(ls ~/.gradle/caches/fabric-loom/$MC/minecraft-client.jar)
           echo "JAR=$JAR"
           echo "=====API-BEGIN====="
-          D=$(mktemp -d); (cd $D && unzip -q "$JAR")
-          for pat in glfwSwapBuffers glfwSwapInterval glfwMakeContextCurrent "org/lwjgl/opengl/GL" "opengl/GlStateManager" GlDevice; do
-            echo "--- callers of $pat (outside blaze3d/opengl)"
-            grep -rl "$pat" $D --include=*.class | sed "s#$D/##" | grep -v "^com/mojang/blaze3d/opengl/" | head -20
-          done
-          for f in com.mojang.blaze3d.platform.Window com.mojang.blaze3d.systems.RenderSystem com.mojang.blaze3d.platform.GLX; do
-            echo "--- code $f"; javap -p -c -cp "$JAR" $f | awk '/^  [a-z].*\(/{m=$0} /glfwSwapBuffers|glfwSwapInterval|glfwMakeContextCurrent|org\/lwjgl\/opengl\/GL|GlStateManager|GlDevice|createCapabilities/{print m " :: " $0}' | cut -c1-260 | sort -u | head -40
+          unzip -l "$JAR" | awk '{print $4}' | grep -E "^com/mojang/blaze3d/(pipeline|platform|textures|buffers|shaders)/[A-Za-z]+\.class$" | sed 's/.class$//' | tr / . | tr '\n' ' '; echo
+          for c in com.mojang.blaze3d.pipeline.RenderPipeline com.mojang.blaze3d.pipeline.BlendFunction com.mojang.blaze3d.pipeline.DepthStencilState com.mojang.blaze3d.pipeline.ColorTargetState com.mojang.blaze3d.pipeline.RenderPipeline\$Builder com.mojang.blaze3d.vertex.VertexFormatElement com.mojang.blaze3d.platform.CompareOp com.mojang.blaze3d.platform.LogicOp com.mojang.blaze3d.platform.DestFactor com.mojang.blaze3d.platform.PolygonMode com.mojang.blaze3d.pipeline.CompiledRenderPipeline; do
+            echo "--- $c"; javap -p -cp "$JAR" "$c" 2>&1 | grep -v "private\|lambda\$\|static {}" | cut -c1-200 || true
           done
           echo "=====API-END====="
