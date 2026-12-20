@@ -20,7 +20,7 @@ import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.blaze3d.textures.GpuTexture;
 import com.mojang.blaze3d.textures.GpuTextureView;
 import com.mojang.blaze3d.vertex.VertexFormat;
-import net.minecraft.client.texture.NativeImage;
+import com.mojang.blaze3d.platform.NativeImage;
 import org.lwjgl.system.MemoryStack;
 import org.lwjgl.system.MemoryUtil;
 import org.lwjgl.vulkan.*;
@@ -513,7 +513,7 @@ final class VkCommandEncoderImpl implements CommandEncoder {
 		if (skipPixels + width > source.getWidth() || skipRows + height > source.getHeight()) {
 			throw new IllegalArgumentException("Copy source is not large enough");
 		}
-		int channels = source.getFormat().getChannelCount();
+		int channels = source.format().components();
 		long first = source.imageId() + ((long) skipRows * source.getWidth() + skipPixels) * channels;
 		upload((VkGpuTexture) target, first, (long) source.getWidth() * channels, channels, mipLevel, depth, x, y, width, height);
 	}
@@ -522,7 +522,7 @@ final class VkCommandEncoderImpl implements CommandEncoder {
 	public void writeToTexture(GpuTexture target, ByteBuffer source, NativeImage.Format format, int mipLevel, int depth, int x, int y,
 			int width, int height) {
 		checkNoPass();
-		int channels = format.getChannelCount();
+		int channels = format.components();
 		if ((long) width * height * channels > source.remaining()) {
 			throw new IllegalArgumentException("Copy would overrun the source buffer");
 		}

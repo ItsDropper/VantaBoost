@@ -23,8 +23,8 @@ import com.mojang.blaze3d.platform.PolygonMode;
 import com.mojang.blaze3d.shaders.ShaderType;
 import com.mojang.blaze3d.vertex.VertexFormat;
 import com.mojang.blaze3d.vertex.VertexFormatElement;
-import net.minecraft.client.gl.ShaderSourceGetter;
-import net.minecraft.client.gl.UniformType;
+import com.mojang.blaze3d.shaders.ShaderSource;
+import com.mojang.blaze3d.shaders.UniformType;
 import dev.itsdropper.vantaboost.vulkan.core.ShaderCompiler;
 import dev.itsdropper.vantaboost.vulkan.core.ShaderTranslator;
 import dev.itsdropper.vantaboost.vulkan.core.VkCore;
@@ -240,14 +240,14 @@ final class VkPipelines {
 
 	private final VkCore core;
 	private final java.util.function.Function<String, VkSlot> slots;
-	private final ShaderSourceGetter defaultSources;
+	private final ShaderSource defaultSources;
 	private final Path cacheDir;
 	private final ShaderCompiler compiler = new ShaderCompiler();
 	private final Map<RenderPipeline, Compiled> pipelines = new IdentityHashMap<>();
 	private final Map<String, Long> modules = new HashMap<>();
 	private final long pipelineCache;
 
-	VkPipelines(VkCore core, java.util.function.Function<String, VkSlot> slots, ShaderSourceGetter defaultSources, Path cacheDir) {
+	VkPipelines(VkCore core, java.util.function.Function<String, VkSlot> slots, ShaderSource defaultSources, Path cacheDir) {
 		this.core = core;
 		this.slots = slots;
 		this.defaultSources = defaultSources;
@@ -291,7 +291,7 @@ final class VkPipelines {
 		return compiled;
 	}
 
-	Compiled precompile(RenderPipeline pipeline, ShaderSourceGetter sources) {
+	Compiled precompile(RenderPipeline pipeline, ShaderSource sources) {
 		Compiled compiled = pipelines.get(pipeline);
 		if (compiled == null) {
 			compiled = compile(pipeline, sources == null ? defaultSources : sources);
@@ -300,7 +300,7 @@ final class VkPipelines {
 		return compiled;
 	}
 
-	private Compiled compile(RenderPipeline pipeline, ShaderSourceGetter sources) {
+	private Compiled compile(RenderPipeline pipeline, ShaderSource sources) {
 		Compiled compiled = new Compiled(pipeline);
 		try {
 			String vertex = sources.get(pipeline.getVertexShader(), ShaderType.VERTEX);

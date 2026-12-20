@@ -5,8 +5,8 @@ import com.mojang.blaze3d.systems.GpuDevice;
 import dev.itsdropper.vantaboost.vulkan.core.VkCore;
 import dev.itsdropper.vantaboost.vulkan.mc.VkGpuDevice;
 import net.fabricmc.loader.api.FabricLoader;
-import net.minecraft.client.gl.GlBackend;
-import net.minecraft.client.gl.ShaderSourceGetter;
+import com.mojang.blaze3d.opengl.GlDevice;
+import com.mojang.blaze3d.shaders.ShaderSource;
 import org.lwjgl.glfw.GLFW;
 import org.lwjgl.glfw.GLFWVulkan;
 import org.lwjgl.opengl.GL11;
@@ -59,7 +59,7 @@ public final class VkBoot {
     }
 
     public static GpuDevice createDevice(long window, int debugVerbosity, boolean sync,
-                                         ShaderSourceGetter shaderSources, boolean renderDebugLabels) {
+                                         ShaderSource shaderSources, boolean renderDebugLabels) {
         if (!active()) {
             return new GlBackend(window, debugVerbosity, sync, shaderSources, renderDebugLabels);
         }

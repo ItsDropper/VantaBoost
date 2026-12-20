@@ -5,7 +5,7 @@ import java.util.OptionalDouble;
 
 import com.mojang.blaze3d.textures.AddressMode;
 import com.mojang.blaze3d.textures.FilterMode;
-import net.minecraft.client.gl.GpuSampler;
+import com.mojang.blaze3d.textures.GpuSampler;
 import org.lwjgl.system.MemoryStack;
 import org.lwjgl.vulkan.VkSamplerCreateInfo;
 
@@ -67,12 +67,12 @@ final class VkGpuSampler extends GpuSampler {
 	}
 
 	@Override
-	public FilterMode getMinFilterMode() {
+	public FilterMode getMinFilter() {
 		return min;
 	}
 
 	@Override
-	public FilterMode getMagFilterMode() {
+	public FilterMode getMagFilter() {
 		return mag;
 	}
 
@@ -82,7 +82,7 @@ final class VkGpuSampler extends GpuSampler {
 	}
 
 	@Override
-	public OptionalDouble getMaxLevelOfDetail() {
+	public OptionalDouble getMaxLod() {
 		return maxLod;
 	}
 

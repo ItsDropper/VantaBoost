@@ -1,6 +1,6 @@
 package dev.itsdropper.vantaboost.vulkan.mixin;
 
-import net.minecraft.client.util.Window;
+import com.mojang.blaze3d.platform.Window;
 import org.spongepowered.asm.mixin.Mixin;
 
 /** Marks the class for {@link VkMixinPlugin}'s call redirection (applied last, after other mods' mixins). */
