@@ -1,0 +1,36 @@
+name: Mapping dump
+on:
+  workflow_dispatch:
+  push:
+    branches: ["chore/backend-mojmap"]
+    paths: [".github/workflows/map-dump.yml"]
+jobs:
+  dump:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: "21" }
+      - uses: gradle/actions/setup-gradle@v4
+        with: { gradle-version: "9.4.0" }
+      - run: gradle --no-daemon :vulkan-backend:compileJava compileJava || true
+      - name: Join
+        run: |
+          find ~/.gradle/caches/fabric-loom -name "*.tiny" | head -20
+          python3 - <<'PY'
+          import glob,os
+          files=[f for f in glob.glob(os.path.expanduser('~/.gradle/caches/fabric-loom/**/*.tiny'),recursive=True)]
+          def load(f):
+              L=open(f).read().split('\n'); h=L[0].split('\t'); ns=h[3:]
+              cls={};mem={}
+              cur=None
+              for l in L[1:]:
+                  p=l.split('\t')
+                  if p[0]=='c': cur=p[1:]; cls[cur[ns.index('intermediary')] if 'intermediary' in ns else cur[0]]=dict(zip(ns,cur))
+                  elif len(p)>1 and p[0]=='' and p[1] in('m','f') and cur:
+                      names=dict(zip(ns,p[3:]))
+                      mem[(p[1],names.get('intermediary'))]=(dict(zip(ns,cur)).get('named'),p[2],names)
+              return ns,cls,mem
+          infos=[(f,)+load(f) for f in files]
+          for f,ns,c,m in infos: print('FILE',f,ns,len(c),len(m))
+          PY
