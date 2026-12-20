@@ -1,9 +1,9 @@
 package dev.itsdropper.vantaboost.vulkan.mixin;
 
-import net.minecraft.client.MinecraftClient;
+import net.minecraft.client.Minecraft;
 import org.spongepowered.asm.mixin.Mixin;
 
 /** Marks the class for {@link VkMixinPlugin}'s call redirection (applied last, after other mods' mixins). */
-@Mixin(value = MinecraftClient.class, priority = 3000)
+@Mixin(value = Minecraft.class, priority = 3000)
 public class RedirectClientMixin {
 }

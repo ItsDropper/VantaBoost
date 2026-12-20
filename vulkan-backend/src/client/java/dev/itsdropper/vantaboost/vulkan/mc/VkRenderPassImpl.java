@@ -9,7 +9,7 @@ import com.mojang.blaze3d.pipeline.RenderPipeline;
 import com.mojang.blaze3d.systems.RenderPass;
 import com.mojang.blaze3d.textures.GpuTextureView;
 import com.mojang.blaze3d.vertex.VertexFormat;
-import net.minecraft.client.gl.GpuSampler;
+import com.mojang.blaze3d.textures.GpuSampler;
 
 /** What one of Minecraft's passes has set; drawing goes through the encoder. */
 final class VkRenderPassImpl implements RenderPass {
@@ -145,11 +145,11 @@ final class VkRenderPassImpl implements RenderPass {
 	}
 
 	@Override
-	public <T> void drawMultipleIndexed(Collection<RenderPass.RenderObject<T>> objects, GpuBuffer defaultIndexBuffer,
+	public <T> void drawMultipleIndexed(Collection<RenderPass.Draw<T>> objects, GpuBuffer defaultIndexBuffer,
 			VertexFormat.IndexType defaultType, Collection<String> validationSkippedUniforms, T context) {
 		checkOpen();
 		VertexFormat.IndexType fallback = defaultType == null ? VertexFormat.IndexType.SHORT : defaultType;
-		for (RenderPass.RenderObject<T> object : objects) {
+		for (RenderPass.Draw<T> object : objects) {
 			VertexFormat.IndexType type = object.indexType() == null ? fallback : object.indexType();
 			setIndexBuffer(object.indexBuffer() == null ? defaultIndexBuffer : object.indexBuffer(), type);
 			setVertexBuffer(object.slot(), object.vertexBuffer());

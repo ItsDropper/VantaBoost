@@ -29,11 +29,11 @@ import net.caffeinemc.mods.sodium.client.render.chunk.shader.ChunkShaderOptions;
 import net.caffeinemc.mods.sodium.client.render.chunk.terrain.TerrainRenderPass;
 import net.caffeinemc.mods.sodium.client.render.chunk.vertex.format.ChunkVertexType;
 import net.caffeinemc.mods.sodium.client.util.FogParameters;
-import net.minecraft.client.MinecraftClient;
-import net.minecraft.client.gl.Framebuffer;
-import net.minecraft.client.gl.GpuSampler;
-import net.minecraft.client.option.TextureFilteringMode;
-import net.minecraft.util.Identifier;
+import net.minecraft.client.Minecraft;
+import com.mojang.blaze3d.pipeline.RenderTarget;
+import com.mojang.blaze3d.textures.GpuSampler;
+import net.minecraft.client.TextureFilteringMethod;
+import net.minecraft.resources.Identifier;
 import dev.itsdropper.vantaboost.vulkan.core.VkCore;
 import org.joml.Matrix4f;
 import org.joml.Matrix4fc;
@@ -158,22 +158,22 @@ public final class SodiumTerrain {
 
 		@Override
 		public void setupState(TerrainRenderPass pass, FogParameters fog, GpuSampler blockSampler) {
-			Framebuffer target = pass.getTarget();
-			color = (VkGpuTextureView) target.getColorAttachmentView();
-			depth = (VkGpuTextureView) target.getDepthAttachmentView();
-			MinecraftClient client = MinecraftClient.getInstance();
+			RenderTarget target = pass.getTarget();
+			color = (VkGpuTextureView) target.getColorTextureView();
+			depth = (VkGpuTextureView) target.getDepthTextureView();
+			Minecraft client = Minecraft.getInstance();
 			GpuTextureView atlas = pass.getAtlas();
 			blocks = new VkRenderPassImpl.Texture((VkGpuTextureView) atlas, (VkGpuSampler) blockSampler);
-			light = new VkRenderPassImpl.Texture((VkGpuTextureView) client.gameRenderer.getLightmapTextureManager().getGlTextureView(),
-					(VkGpuSampler) RenderSystem.getSamplerCache().get(FilterMode.LINEAR));
+			light = new VkRenderPassImpl.Texture((VkGpuTextureView) client.gameRenderer.lightTexture().getTextureView(),
+					(VkGpuSampler) RenderSystem.getSamplerCache().getClampToEdge(FilterMode.LINEAR));
 
 			double width = atlas.getWidth(0);
 			double height = atlas.getHeight(0);
 			double subTexels = 1 << device.core.limits.subTexelPrecisionBits();
 			put2("u_TexCoordShrink", (float) (1.0 / 32768 - 1.0 / width / subTexels), (float) (1.0 / 32768 - 1.0 / height / subTexels));
 			put2("u_TexelSize", (float) (1.0 / width), (float) (1.0 / height));
-			put1("u_FadePeriodInv", (float) (1.0 / (client.options.getChunkFade().getValue() * 1000.0)));
-			putInt("u_UseRGSS", client.options.getTextureFiltering().getValue() == TextureFilteringMode.RGSS ? 1 : 0);
+			put1("u_FadePeriodInv", (float) (1.0 / (client.options.chunkSectionFadeInTime().get() * 1000.0)));
+			putInt("u_UseRGSS", client.options.textureFiltering().get() == TextureFilteringMethod.RGSS ? 1 : 0);
 			put4("u_FogColor", fog.red(), fog.green(), fog.blue(), fog.alpha());
 			put2("u_EnvironmentFog", fog.environmentalStart(), fog.environmentalEnd());
 			put2("u_RenderFog", fog.renderStart(), fog.renderEnd());
@@ -706,7 +706,7 @@ public final class SodiumTerrain {
 
 	/** Sodium's include ("chunk_vertex.glsl", "chunk_matrices.glsl", ...) with Sodium's #version/#import lines left out. */
 	public static String include(String name) {
-		return ShaderLoader.getShaderSource(Identifier.of("sodium", "include/" + name)).lines()
+		return ShaderLoader.getShaderSource(Identifier.fromNamespaceAndPath("sodium", "include/" + name)).lines()
 				.filter(l -> !l.startsWith("#version") && !l.startsWith("#import")).reduce("", (a, l) -> a + l + "\n");
 	}
 
@@ -780,7 +780,7 @@ public final class SodiumTerrain {
 	}
 
 	private static String source(String name, ShaderConstants constants) {
-		return ShaderParser.parseShader(ShaderLoader.getShaderSource(Identifier.of("sodium", name)), constants).src();
+		return ShaderParser.parseShader(ShaderLoader.getShaderSource(Identifier.fromNamespaceAndPath("sodium", name)), constants).src();
 	}
 
 	/** Takes the loose declarations out and puts the blocks after the #version and #define lines. */

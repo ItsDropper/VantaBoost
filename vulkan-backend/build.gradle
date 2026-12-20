@@ -31,7 +31,7 @@ dependencies {
     testRuntimeOnly "org.junit.platform:junit-platform-launcher:1.12.2"
 
     minecraft "com.mojang:minecraft:1.21.11"
-    mappings "net.fabricmc:yarn:1.21.11+build.6:v2"
+    mappings loom.officialMojangMappings()
     modImplementation "net.fabricmc:fabric-loader:0.18.1"
     // Compile against the exact Fabric 1.21.11 Sodium 0.8.12 API; runtime remains user-provided.
     modCompileOnly "maven.modrinth:AANobbMI:NFkjnzWE"

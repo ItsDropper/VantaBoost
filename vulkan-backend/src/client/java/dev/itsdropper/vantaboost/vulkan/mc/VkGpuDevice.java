@@ -17,8 +17,8 @@ import com.mojang.blaze3d.textures.FilterMode;
 import com.mojang.blaze3d.textures.GpuTexture;
 import com.mojang.blaze3d.textures.GpuTextureView;
 import com.mojang.blaze3d.textures.TextureFormat;
-import net.minecraft.client.gl.GpuSampler;
-import net.minecraft.client.gl.ShaderSourceGetter;
+import com.mojang.blaze3d.textures.GpuSampler;
+import com.mojang.blaze3d.shaders.ShaderSource;
 import dev.itsdropper.vantaboost.vulkan.VkBoot;
 import dev.itsdropper.vantaboost.vulkan.core.VkCore;
 import org.joml.Matrix4fc;
@@ -61,7 +61,7 @@ public final class VkGpuDevice implements GpuDevice {
 	final VkGpuTextureView blankStorage;
 	final long maxUniformRange;
 
-	public VkGpuDevice(long window, ShaderSourceGetter shaderSources, boolean vsync, Path cacheDir) {
+	public VkGpuDevice(long window, ShaderSource shaderSources, boolean vsync, Path cacheDir) {
 		core = new VkCore(window, vsync);
 		stream = new VkStream(core);
 		timers = new VkTimerPool(stream);
@@ -341,7 +341,7 @@ public final class VkGpuDevice implements GpuDevice {
 	}
 
 	@Override
-	public CompiledRenderPipeline precompilePipeline(RenderPipeline pipeline, ShaderSourceGetter sourceGetter) {
+	public CompiledRenderPipeline precompilePipeline(RenderPipeline pipeline, ShaderSource sourceGetter) {
 		VkPipelines.Compiled compiled = pipelines.precompile(pipeline, sourceGetter);
 		if (compiled.valid) {
 			// build the variant drawing will need, so it doesn't stall the first frame that uses it
