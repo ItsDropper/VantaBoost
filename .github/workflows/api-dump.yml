@@ -25,9 +25,9 @@ jobs:
           done
           echo "JAR=$JAR"
           echo "=====API-BEGIN====="
-          unzip -l "$JAR" | grep -E "client/renderer/state/|particle/" | awk '{print $4}' | head -150
-          for c in client.renderer.LevelRenderer client.particle.ParticleEngine client.renderer.state.ParticlesRenderState client.particle.QuadParticleGroup client.multiplayer.ClientLevel client.renderer.blockentity.BlockEntityRenderDispatcher client.KeyboardHandler client.Minecraft client.renderer.entity.EntityRenderer client.renderer.entity.LivingEntityRenderer client.renderer.entity.MobRenderer client.renderer.culling.Frustum client.Camera; do
-            echo "--- $c"
-            javap -p -cp "$JAR" net.minecraft.$c | grep -E "extract|runTick| tick\(|keyPress|setBlock|setServerVerified|syncBlockState|onSectionBecoming|onChunkLoaded|unload|tryExtract|shouldRender|shouldShowName|isVisible|pointInFrustum|position|getBoundingBoxForCulling|affectedByCulling|class "
+          unzip -l "$JAR" | grep -E "client/renderer/state/level/(Level|Particle)" | awk '{print $4}'
+          for c in client.renderer.LevelRenderer client.particle.ParticleEngine client.renderer.state.level.ParticlesRenderState client.renderer.state.level.ParticleGroupRenderState client.particle.QuadParticleGroup client.multiplayer.ClientLevel client.renderer.blockentity.BlockEntityRenderDispatcher client.KeyboardHandler client.Minecraft client.renderer.entity.EntityRenderer client.renderer.entity.LivingEntityRenderer client.renderer.entity.MobRenderer client.renderer.culling.Frustum client.Camera; do
+            echo "--- $c"; 
+            javap -p -cp "$JAR" net.minecraft.$c 2>&1 | grep -E "extract|runTick| tick\(|keyPress|setBlock|setServerVerified|syncBlockState|onSectionBecoming|onChunkLoaded|unload|tryExtract|shouldRender|shouldShowName|isVisible|pointInFrustum|position|getBoundingBoxForCulling|affectedByCulling|class |Error"
           done
           echo "=====API-END====="
