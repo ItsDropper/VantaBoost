@@ -107,7 +107,7 @@ public final class EntityOcclusionCuller {
                             rendererType, nameTagBase, "shouldShowName", Entity.class),
                     RendererOverridePolicy.declaresMethodWithFirstParameter(
                             rendererType, livingBase, "submitNameDisplay", EntityRenderState.class),
-                    RendererOverridePolicy.declaresSingleArgumentMethod(
+                    RendererOverridePolicy.declaresMethodWithFirstParameter(
                             rendererType, livingBase, "getBoundingBoxForCulling", Entity.class),
                     RendererOverridePolicy.declaresSingleArgumentMethod(
                             rendererType, EntityRenderer.class, "affectedByCulling", Entity.class),
