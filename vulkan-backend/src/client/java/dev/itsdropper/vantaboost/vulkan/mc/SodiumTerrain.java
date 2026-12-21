@@ -164,7 +164,7 @@ public final class SodiumTerrain {
 			Minecraft client = Minecraft.getInstance();
 			GpuTextureView atlas = pass.getAtlas();
 			blocks = new VkRenderPassImpl.Texture((VkGpuTextureView) atlas, (VkGpuSampler) blockSampler);
-			light = new VkRenderPassImpl.Texture((VkGpuTextureView) client.gameRenderer.lightTexture().getTextureView(),
+			light = new VkRenderPassImpl.Texture((VkGpuTextureView) client.gameRenderer.levelLightmap(),
 					(VkGpuSampler) RenderSystem.getSamplerCache().getClampToEdge(FilterMode.LINEAR));
 
 			double width = atlas.getWidth(0);
@@ -637,11 +637,11 @@ public final class SodiumTerrain {
 		} else {
 			if (!pass.isTranslucent() && hizCapturePending
 					&& active != null && active.terrainPass != null && !active.terrainPass.isTranslucent()) {
-				var state = active.terrainPass.getPipeline();
-				int compare = VkFormats.compare(state.getDepthTestFunction());
+				var state = active.terrainPass.getPipeline().getDepthStencilState();
+				int compare = state == null ? -1 : VkFormats.compare(state.depthTest());
 				if (active.drawPack == null && active.depth != null && active.projectionSet && active.modelViewSet
 						&& VkHiZ.shouldCapture(regions.size())
-						&& state.isWriteDepth()
+						&& state != null && state.writeDepth()
 						&& (compare == VK_COMPARE_OP_LESS || compare == VK_COMPARE_OP_LESS_OR_EQUAL)) {
 					device.captureHiZ(active.depth, active.projectionMatrix, active.modelViewMatrix, regions.generation());
 				}
