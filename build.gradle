@@ -11,10 +11,15 @@ base {
 
 repositories {
     maven { url = "https://maven.fabricmc.net/" }
+    maven { url = "https://api.modrinth.com/maven"; content { includeGroup "maven.modrinth" } }
     mavenCentral()
 }
 
+// Only resolved by the CI check that runs the Vulkan backend next to Sodium.
+configurations.create("sodiumSmoke") { transitive = false }
+
 dependencies {
+    sodiumSmoke "maven.modrinth:sodium:mc26.1.2-0.8.11-fabric"
     minecraft "com.mojang:minecraft:${project.minecraft_version}"
 
     implementation "net.fabricmc:fabric-loader:${project.loader_version}"
@@ -162,6 +167,16 @@ tasks.matching { it.name == "runClient" }.configureEach {
     if (providers.gradleProperty("vantaboostCiSmoke").isPresent()) {
         useXvfb.set(true)
         jvmArgs "-Dvantaboost.ciSmoke=true", "-Dvantaboost.enableEntityOcclusion=true", "-Dvantaboost.enableBlockEntityOcclusion=true", "-Dvantaboost.profileParticleExtraction=true"
+    }
+    if (providers.gradleProperty("vantaboostCiSmokeSodiumVulkan").isPresent()) {
+        useXvfb.set(true)
+        jvmArgs "-Dvantaboost.ciSmoke=true", "-Dvantaboost.vulkan=true"
+        doFirst {
+            copy {
+                from(configurations.getByName("sodiumSmoke"))
+                into file("run/mods")
+            }
+        }
     }
     if (providers.gradleProperty("vantaboostCiSmokeDefault").isPresent()) {
         useXvfb.set(true)
