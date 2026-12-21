@@ -19,10 +19,12 @@ jobs:
         run: |
           MC=$(grep '^minecraft_version=' gradle.properties | cut -d= -f2)
           JAR=$(ls ~/.gradle/caches/fabric-loom/$MC/minecraft-client.jar)
-          echo "JAR=$JAR"
           echo "=====API-BEGIN====="
-          unzip -l "$JAR" | awk '{print $4}' | grep -E "^com/mojang/blaze3d/(pipeline|platform|textures|buffers|shaders)/[A-Za-z]+\.class$" | sed 's/.class$//' | tr / . | tr '\n' ' '; echo
-          for c in com.mojang.blaze3d.pipeline.RenderPipeline com.mojang.blaze3d.pipeline.BlendFunction com.mojang.blaze3d.pipeline.DepthStencilState com.mojang.blaze3d.pipeline.ColorTargetState com.mojang.blaze3d.pipeline.RenderPipeline\$Builder com.mojang.blaze3d.vertex.VertexFormatElement com.mojang.blaze3d.platform.CompareOp com.mojang.blaze3d.platform.LogicOp com.mojang.blaze3d.platform.DestFactor com.mojang.blaze3d.platform.PolygonMode com.mojang.blaze3d.pipeline.CompiledRenderPipeline; do
-            echo "--- $c"; javap -p -cp "$JAR" "$c" 2>&1 | grep -v "private\|lambda\$\|static {}" | cut -c1-200 || true
+          echo "MC=$MC"
+          unzip -l "$JAR" | awk '{print $4}' | grep -E "(TextureFormat|IndexType|MappedView|GpuBuffer|GpuTexture|VertexFormat)[A-Za-z\$]*\.class$" | sed 's/.class$//' | tr / . 
+          echo "--- packages blaze3d"
+          unzip -l "$JAR" | awk '{print $4}' | grep -E "^com/mojang/(blaze3d|renderpearl)/[a-z0-9/]+/$" | head -50
+          for c in $(unzip -l "$JAR" | awk '{print $4}' | grep -E "(/TextureFormat|VertexFormat\$IndexType|GpuBuffer\$MappedView|/GpuBuffer|/GpuTexture|/GpuTextureView|/GpuDeviceBackend|/CommandEncoderBackend|/RenderPassBackend)\.class$" | sed 's/.class$//' | tr / .); do
+            echo "--- $c"; javap -p -cp "$JAR" "$c" 2>&1 | grep -v "private\|lambda\$\|static {}" | cut -c1-220 || true
           done
           echo "=====API-END====="
