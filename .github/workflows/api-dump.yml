@@ -20,8 +20,11 @@ jobs:
           MC=$(grep '^minecraft_version=' gradle.properties | cut -d= -f2)
           JAR=$(ls ~/.gradle/caches/fabric-loom/$MC/minecraft-client.jar)
           echo "=====API-BEGIN====="
-          for c in VulkanQueue VulkanCommandEncoder VulkanRenderPass VulkanTransientMemory VulkanGpuSurface VulkanDevice VulkanRenderPipeline VulkanCommandPool VulkanGpuBuffer; do
-            echo "##### $c"
-            javap -p -c -cp "$JAR" com.mojang.blaze3d.vulkan.$c | awk '/^  [a-z].*\(.*\)( throws .*)?;$/{m=$0} /invoke.*(org\/lwjgl\/vulkan\/VK1|VK1[0-9]|VK|KHR|VMA|Vma)/{ if(m!=""){gsub(/^ +/,"",m); sub(/^.* /,"",m); }; match($0,/Method [^ ]*/); print substr(m,1,70) " -> " substr($0,RSTART+7,RLENGTH-7)}' | sort | uniq -c | sort -rn | head -60
+          for f in $(unzip -l "$JAR" | awk '{print $4}' | grep -E "^com/mojang/blaze3d/vulkan/[A-Za-z$]+\.class$" | sed 's/.class$//' | tr / .); do
+            javap -p -c -cp "$JAR" "$f" 2>/dev/null | grep -iE "PipelineCache|vkCreateBufferView|vkQueueWaitIdle|vkDeviceWaitIdle|vkWaitForFences|vkWaitSemaphores" | sed "s|^|$f: |" | cut -c1-200
           done
+          echo "--- VulkanRenderPass.pushDescriptors"
+          javap -p -c -cp "$JAR" com.mojang.blaze3d.vulkan.VulkanRenderPass | awk '/pushDescriptors\(\);/{f=1} f&&/^$/{exit} f' | grep -E "invoke" | cut -c1-200 | head -40
+          echo "--- callers of VulkanQueue.waitIdle"
+          for f in $(unzip -l "$JAR" | awk '{print $4}' | grep -E "^com/mojang/blaze3d/vulkan/" | sed 's/.class$//' | tr / .); do javap -p -c -cp "$JAR" "$f" 2>/dev/null | grep -E "VulkanQueue.waitIdle" | sed "s|^|$f: |" | cut -c1-160; done
           echo "=====API-END====="
