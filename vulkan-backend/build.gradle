@@ -22,10 +22,6 @@ loom {
     }
 }
 
-// Sodium terrain integration is built per Sodium release; it is added back for 26.x once a
-// matching Sodium API artifact is resolved.
-sourceSets.client.java.exclude("dev/itsdropper/vantaboost/vulkan/mixin/sodium/**", "dev/itsdropper/vantaboost/vulkan/VkSodium.java", "dev/itsdropper/vantaboost/vulkan/mc/Sodium*.java", "dev/itsdropper/vantaboost/vulkan/mc/TerrainRegionRegistry.java")
-
 // Keep the optional Vanta Client bridge source in-tree, but out of this build until
 // its API artifact is published reliably. The Vulkan backend remains standalone.
 sourceSets.client.java.exclude("dev/itsdropper/vantaboost/vulkan/integration/**")
@@ -36,6 +32,8 @@ dependencies {
 
     minecraft "com.mojang:minecraft:${minecraft_version}"
     implementation "net.fabricmc:fabric-loader:${loader_version}"
+    // Compile against Sodium 0.8.11 for Minecraft 26.1.2; runtime remains user-provided.
+    compileOnly "maven.modrinth:sodium:mc26.1.2-0.8.11-fabric"
 
     // Match Minecraft 1.21.11's bundled LWJGL ABI.
     implementation "org.lwjgl:lwjgl-vulkan:3.4.1"

@@ -44,6 +44,8 @@ public final class VkGpuDevice implements GpuDeviceBackend {
 	final VkTimerPool timers;
 	final VkTimerPool profileTimers;
 	private final VkCommandEncoderImpl encoder;
+	private SodiumTerrain terrain;
+	private SodiumCommands sodiumCommands;
 	private VkHiZ hiz;
 	private boolean hizInitializationFailed;
 	private final java.util.HashMap<String, VkSlot> slots = new java.util.HashMap<>();
@@ -120,7 +122,9 @@ public final class VkGpuDevice implements GpuDeviceBackend {
 	}
 
 	public void endFrame() {
+		if (terrain != null) terrain.flushMeshBatch();
 		presenter.endFrame();
+		if (terrain != null) terrain.endFrame();
 		invalidateHiZ();
 	}
 
@@ -359,12 +363,40 @@ public final class VkGpuDevice implements GpuDeviceBackend {
 
 	@Override
 	public void clearPipelineCache() {
+		if (terrain != null) terrain.flushMeshBatch();
 		stream.submit(0, 0);
 		vkDeviceWaitIdle(core.device);
+		if (terrain != null) {
+			terrain.clear();
+		}
 		pipelines.clear();
 	}
 
  
+	/** Sodium's terrain programs are rebuilt on next use. */
+	public void forgetTerrain() {
+		if (terrain != null) {
+			terrain.flushMeshBatch();
+			stream.submit(0, 0);
+			vkDeviceWaitIdle(core.device);
+			terrain.clear();
+			invalidateHiZ();
+		}
+	}
+
+	public SodiumTerrain terrain() {
+		if (terrain == null) {
+			terrain = new SodiumTerrain(this);
+		}
+		return terrain;
+	}
+
+	/** One Sodium command adapter per Vulkan device, independent of command-list scope lifetime. */
+	SodiumCommands sodiumCommands() {
+		if (sodiumCommands == null) sodiumCommands = new SodiumCommands(this);
+		return sodiumCommands;
+	}
+
 	VkHiZ hiz() {
 		if (hiz == null && !hizInitializationFailed) {
 			try {
@@ -413,8 +445,16 @@ public final class VkGpuDevice implements GpuDeviceBackend {
 	@Override
 	public void close() {
 		VkBoot.closed();
+		if (terrain != null) terrain.flushMeshBatch();
 		stream.submit(0, 0);
 		vkDeviceWaitIdle(core.device);
+		if (terrain != null) {
+			terrain.close();
+		}
+		if (sodiumCommands != null) {
+			sodiumCommands.closeDevice();
+			sodiumCommands = null;
+		}
 		if (hiz != null) {
 			hiz.close();
 			hiz = null;
