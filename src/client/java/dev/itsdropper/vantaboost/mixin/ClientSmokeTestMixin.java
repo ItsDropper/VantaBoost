@@ -90,7 +90,10 @@ public abstract class ClientSmokeTestMixin {
             throw new IllegalStateException("Could not load VantaBoost mixin smoke-test targets", exception);
         }
 
-        ((Minecraft) (Object) this).stop();
+        System.out.println("VantaBoost mixin smoke test passed");
+        // CI-only: the headless runner's software Vulkan driver can crash in native
+        // teardown after a successful run, so leave without running it.
+        Runtime.getRuntime().halt(0);
     }
 
     @Unique

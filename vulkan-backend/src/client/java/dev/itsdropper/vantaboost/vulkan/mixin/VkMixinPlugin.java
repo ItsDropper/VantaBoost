@@ -25,7 +25,7 @@ public final class VkMixinPlugin implements IMixinConfigPlugin {
         enabled = VulkanCompatibility.isBackendAllowed(irisLoaded, sodiumVersion);
         if (irisLoaded) {
             LOGGER.info("Iris detected: keeping Minecraft on OpenGL so Iris shader packs remain available; Vulkan backend redirects are disabled.");
-        } else if (sodiumVersion != null) {
+        } else if (sodiumVersion != null && !enabled) {
             LOGGER.warn("Sodium {} is installed: the Vulkan terrain adapter supports only Sodium 0.8.11 on this Minecraft version. Keeping Minecraft on OpenGL.", sodiumVersion);
         }
         if (enabled && System.getProperty("org.lwjgl.system.stackSize") == null) {
