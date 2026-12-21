@@ -1,6 +1,6 @@
 package dev.itsdropper.vantaboost.mixin;
 
-import com.mojang.blaze3d.vulkan.VulkanDevice;
+import com.mojang.renderpearl.backend.vulkan.VulkanDevice;
 import dev.itsdropper.vantaboost.optimization.vulkan.VulkanPipelineCache;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
