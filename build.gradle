@@ -170,7 +170,7 @@ tasks.matching { it.name == "runClient" }.configureEach {
     }
     if (providers.gradleProperty("vantaboostCiSmokeSodiumVulkan").isPresent()) {
         useXvfb.set(true)
-        jvmArgs "-Dvantaboost.ciSmoke=true", "-Dvantaboost.vulkan=true"
+        jvmArgs "-Dvantaboost.ciSmoke=true", "-Dvantaboost.vulkan=true", "-Dvantaboost.vulkan.allowSoftware=true", "-Dvantaboost.vulkan.anyGpu=true"
         doFirst {
             copy {
                 from(configurations.getByName("sodiumSmoke"))
