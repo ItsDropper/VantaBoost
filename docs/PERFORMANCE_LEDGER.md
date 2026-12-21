@@ -971,3 +971,15 @@ A genuine in-tree Vulkan backend is not a small mixin optimization. It requires 
 - Validation: Unit tests assert the 12-byte record and task shader's per-group time source; Gradle CI pending. No RTX 3060 benchmark or in-game fade validation claimed yet.
 - Expected impact: Fewer task/mesh dispatch flushes when many regions are visible. Actual FPS gain remains unmeasured.
 
+
+### [VB-26-VK-01] Persistent pipeline cache and per-pass buffer-view reuse for vanilla Vulkan
+
+- Status: Implemented on the 26.2, 26.3 and 26.4 branches. CI compiles it and applies the mixins on a software Vulkan device (26.3/26.4); no real-GPU validation.
+- Target Minecraft version: 26.2 to 26.4 (vanilla Vulkan; `com.mojang.blaze3d.vulkan` on 26.2, `com.mojang.renderpearl.backend.vulkan` from 26.3)
+- Subsystem: Vulkan pipeline compilation and descriptor push
+- Evidence (static bytecode read, not a measurement): vanilla passes VK_NULL_HANDLE as the pipeline cache to `vkCreateGraphicsPipelines`, so every launch compiles all pipelines cold; `VulkanRenderPass.pushDescriptors` creates a VkBufferView per texel-buffer push and queues it for destruction.
+- Mechanism: `VulkanRenderPipelineCacheMixin` supplies a `VkPipelineCache` loaded from `.vantaboost/vulkan-pipeline-cache.bin` and `VulkanDevicePipelineCacheMixin` saves it when the device closes. The driver rejects blobs from a different GPU or driver. `VulkanRenderPassBufferViewMixin` reuses identical views within one render pass; the first view is still destroyed through vanilla's deferred queue exactly once.
+- Hypothesis: warm launches compile pipelines faster; fewer vkCreateBufferView calls reduce CPU time per frame on texel-buffer-heavy passes.
+- Not claimed: any FPS gain. The buffer-view change may have no measurable effect if few passes repeat a view.
+- Validation plan: compare pipeline compile time and CPU frame time for cold vs warm cache and with/without the view mixin on a real GPU; run with Vulkan validation layers.
+- Rollback condition: any validation error, visual difference, or no measurable benefit.
