@@ -40,10 +40,10 @@ public final class VantaBoostMixinPlugin implements IMixinConfigPlugin {
             "dev.itsdropper.vantaboost.mixin.EntityRendererOcclusionMixin",
             "dev.itsdropper.vantaboost.mixin.LivingEntityRendererNameTagInvoker",
             "dev.itsdropper.vantaboost.mixin.MobRendererNameTagInvoker",
-            "dev.itsdropper.vantaboost.mixin.LevelRendererEntityOcclusionMixin"
+            "dev.itsdropper.vantaboost.mixin.LevelExtractorEntityOcclusionMixin"
     );
     private static final Set<String> BLOCK_ENTITY_OCCLUSION_MIXINS = Set.of(
-            "dev.itsdropper.vantaboost.mixin.LevelRendererBlockEntityOcclusionMixin",
+            "dev.itsdropper.vantaboost.mixin.LevelExtractorBlockEntityOcclusionMixin",
             "dev.itsdropper.vantaboost.mixin.BlockEntityRenderDispatcherOcclusionMixin"
     );
     private static final String CLIENT_LEVEL_OCCLUSION_MIXIN =

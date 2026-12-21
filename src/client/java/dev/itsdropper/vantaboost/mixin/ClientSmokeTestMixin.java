@@ -42,8 +42,8 @@ public abstract class ClientSmokeTestMixin {
                     "net.minecraft.client.multiplayer.ClientLevel", false, classLoader);
             Class<?> blockEntityDispatcher = Class.forName(
                     "net.minecraft.client.renderer.blockentity.BlockEntityRenderDispatcher", false, classLoader);
-            Class<?> levelRenderer = Class.forName(
-                    "net.minecraft.client.renderer.LevelRenderer", false, classLoader);
+            Class<?> levelExtractor = Class.forName(
+                    "net.minecraft.client.renderer.extract.LevelExtractor", false, classLoader);
             Class<?> particleEngine = Class.forName(
                     "net.minecraft.client.particle.ParticleEngine", false, classLoader);
             Class<?> quadParticleGroup = Class.forName(
@@ -74,13 +74,12 @@ public abstract class ClientSmokeTestMixin {
             assertHandler(clientLevel, "vantaboost$invalidateAfterBlockChange", anyOcclusionEnabled);
             assertHandler(clientLevel, "vantaboost$invalidateAfterVerifiedBlockState", anyOcclusionEnabled);
             assertHandler(clientLevel, "vantaboost$invalidateAfterPredictedBlockState", anyOcclusionEnabled);
-            assertHandler(clientLevel, "vantaboost$invalidateAfterSectionActivation", anyOcclusionEnabled);
             assertHandler(clientLevel, "vantaboost$invalidateAfterChunkLoad", anyOcclusionEnabled);
             assertHandler(clientLevel, "vantaboost$invalidateAfterChunkUnload", anyOcclusionEnabled);
             assertHandler(blockEntityDispatcher, "vantaboost$applyBlockEntityOcclusion",
                     blockEntityOcclusionEnabled);
-            assertHandler(levelRenderer, "vantaboost$trackMainEntityExtraction", entityOcclusionEnabled);
-            assertHandler(levelRenderer, "vantaboost$trackBlockEntityExtraction", blockEntityOcclusionEnabled);
+            assertHandler(levelExtractor, "vantaboost$trackMainEntityExtraction", entityOcclusionEnabled);
+            assertHandler(levelExtractor, "vantaboost$trackBlockEntityExtraction", blockEntityOcclusionEnabled);
             assertHandler(particleEngine, "vantaboost$beginParticleExtraction", particleProfilerEnabled);
             assertHandler(particleEngine, "vantaboost$endParticleExtraction", particleProfilerEnabled);
             assertHandler(quadParticleGroup, "vantaboost$beginQuadParticleExtraction", particleProfilerEnabled);

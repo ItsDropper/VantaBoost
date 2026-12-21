@@ -19,11 +19,9 @@ jobs:
         run: |
           MC=$(grep '^minecraft_version=' gradle.properties | cut -d= -f2)
           JAR=$(ls ~/.gradle/caches/fabric-loom/$MC/minecraft-client.jar)
-          echo "JAR=$JAR"
           echo "=====API-BEGIN====="
-          unzip -l "$JAR" | grep -E "client/renderer/state/level/(Level|Particle)" | awk '{print $4}'
-          for c in client.renderer.LevelRenderer client.particle.ParticleEngine client.renderer.state.level.ParticlesRenderState client.renderer.state.level.ParticleGroupRenderState client.particle.QuadParticleGroup client.multiplayer.ClientLevel client.renderer.blockentity.BlockEntityRenderDispatcher client.KeyboardHandler client.Minecraft client.renderer.entity.EntityRenderer client.renderer.entity.LivingEntityRenderer client.renderer.entity.MobRenderer client.renderer.culling.Frustum client.Camera client.renderer.blockentity.BlockEntityRenderer client.renderer.extract.LevelExtractor com.mojang.blaze3d.platform.InputConstants client.renderer.extract.EntityExtractor; do
-            echo "--- $c"; 
-            javap -p -cp "$JAR" net.minecraft.$c 2>&1 | grep -E "extract|runTick| tick\(|keyPress|setBlock|setServerVerified|syncBlockState|onSectionBecoming|onChunkLoaded|unload|tryExtract|shouldRender|shouldShowName|isVisible|pointInFrustum|position|getBoundingBoxForCulling|affectedByCulling|class |Error|finalizeRenderState|submit|scale|setupRotations|getRenderOffset|getShadow|Offscreen|KEY_F8|PRESS|entit|Entit|blockEntit|BlockEntit" || true
-          done
+          echo "MC=$MC"
+          javap -p -constants -cp "$JAR" com.mojang.blaze3d.platform.InputConstants | grep -E "KEY_F8|PRESS|RELEASE|isKeyDown|static.*(boolean|int) .*\(" | cut -c1-200 || true
+          for c in net.minecraft.client.renderer.entity.EntityRenderer net.minecraft.client.renderer.blockentity.BlockEntityRenderer net.minecraft.client.renderer.blockentity.BlockEntityRenderDispatcher net.minecraft.client.KeyboardHandler; do echo "--- $c"; javap -p -cp "$JAR" $c | grep -E "shouldRender|getBoundingBoxForCulling|tryExtract|keyPress|submitNameDisplay" | cut -c1-250 || true; done
+          echo "--- extract pkg"; unzip -l "$JAR" | awk '{print $4}' | grep -E "renderer/extract/|LevelExtractor" | head
           echo "=====API-END====="
