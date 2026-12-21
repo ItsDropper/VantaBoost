@@ -50,14 +50,6 @@ public abstract class ClientLevelOcclusionMixin {
     }
 
     @Inject(
-            method = "onSectionBecomingNonEmpty(J)V",
-            at = @At("TAIL")
-    )
-    private void vantaboost$invalidateAfterSectionActivation(long sectionPos, CallbackInfo ci) {
-        EntityOcclusionCuller.invalidateWorld();
-    }
-
-    @Inject(
             method = "onChunkLoaded(Lnet/minecraft/world/level/ChunkPos;)V",
             at = @At("TAIL")
     )

@@ -107,7 +107,7 @@ public final class EntityOcclusionCuller {
                             rendererType, nameTagBase, "shouldShowName", Entity.class),
                     RendererOverridePolicy.declaresMethodWithFirstParameter(
                             rendererType, livingBase, "submitNameDisplay", EntityRenderState.class),
-                    RendererOverridePolicy.declaresSingleArgumentMethod(
+                    RendererOverridePolicy.declaresMethodWithFirstParameter(
                             rendererType, livingBase, "getBoundingBoxForCulling", Entity.class),
                     RendererOverridePolicy.declaresSingleArgumentMethod(
                             rendererType, EntityRenderer.class, "affectedByCulling", Entity.class),
@@ -191,7 +191,7 @@ public final class EntityOcclusionCuller {
                 || entity instanceof net.minecraft.world.entity.boss.enderdragon.EndCrystal
                 || entity instanceof net.minecraft.world.entity.monster.Guardian
                 || entity instanceof net.minecraft.world.entity.monster.warden.Warden
-                || entity instanceof net.minecraft.world.entity.monster.EnderMan
+                || entity instanceof net.minecraft.world.entity.monster.Enderman
                 || entity instanceof net.minecraft.world.entity.monster.Witch
                 || entity instanceof net.minecraft.world.entity.player.Player
                 || !entity.getClass().getName().startsWith("net.minecraft.world.entity.")

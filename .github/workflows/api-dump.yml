@@ -19,13 +19,6 @@ jobs:
         run: |
           MC=$(grep '^minecraft_version=' gradle.properties | cut -d= -f2)
           JAR=$(ls ~/.gradle/caches/fabric-loom/$MC/minecraft-client.jar)
-          echo "JAR=$JAR"
           echo "=====API-BEGIN====="
-          unzip -l "$JAR" | awk '{print $4}' | grep -E "^com/mojang/blaze3d/(vulkan|opengl|platform|systems)/[A-Za-z]+\.class$" | sed 's/.class$//' | tr / . | sort
-          echo "--- Window/SDL"
-          javap -p -cp "$JAR" com.mojang.blaze3d.platform.Window 2>&1 | grep -E "create|Window\(|swap|handle|glfw|sdl|Sdl|SDL|vsync" | cut -c1-200 || true
-          echo "--- RenderSystem"
-          javap -p -cp "$JAR" com.mojang.blaze3d.systems.RenderSystem 2>&1 | grep -E "initRenderer|getDevice|Backend|backend" | cut -c1-220 || true
-          echo "--- GpuDevice"
-          javap -p -cp "$JAR" com.mojang.blaze3d.systems.GpuDevice 2>&1 | cut -c1-200 || true
+          unzip -l "$JAR" | awk '{print $4}' | grep -E "/(EnderMan|Enderman)\.class$"
           echo "=====API-END====="

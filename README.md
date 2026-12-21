@@ -62,3 +62,7 @@ Vulkan diagnostics can be enabled in development with `./gradlew runClient -Pvan
 See the [performance ledger](docs/PERFORMANCE_LEDGER.md) for implementation details and validation status.
 
 F8 frame captures can optionally include non-blocking OpenGL GPU timestamp queries with `-Dvantaboost.profileGpuTime=true` (or `runClient -PvantaboostGpuTime=true`). These are OpenGL-only diagnostics and deliberately do not claim to measure Vulkan. See [the benchmarking protocol](docs/BENCHMARKING.md) and [Vulkan backend feasibility](docs/VULKAN_BACKEND.md).
+
+## Vulkan on 26.2 and newer
+
+Minecraft 26.2 ships its own Vulkan backend (Options → Graphics Backend). The `26.2`+ branches therefore do not bundle VantaBoost's experimental Vulkan backend; it is only built on the 26.1 branch, where vanilla is OpenGL-only.

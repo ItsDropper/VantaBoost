@@ -37,7 +37,7 @@ public abstract class EntityRendererOcclusionMixin {
     protected abstract boolean shouldShowName(Entity entity, double distanceToCameraSq);
 
     @WrapOperation(
-            method = "shouldRender(Lnet/minecraft/world/entity/Entity;Lnet/minecraft/client/renderer/culling/Frustum;DDD)Z",
+            method = "shouldRender(Lnet/minecraft/world/entity/Entity;Lnet/minecraft/client/renderer/culling/Frustum;DDDF)Z",
             at = @At(
                     value = "INVOKE",
                     target = "Lnet/minecraft/client/renderer/culling/Frustum;isVisible(Lnet/minecraft/world/phys/AABB;)Z",
@@ -52,7 +52,8 @@ public abstract class EntityRendererOcclusionMixin {
             Frustum originalFrustum,
             double cameraX,
             double cameraY,
-            double cameraZ
+            double cameraZ,
+            float partialTick
     ) {
         if (bounds == null) {
             return true;

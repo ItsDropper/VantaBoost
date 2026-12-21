@@ -2,7 +2,7 @@ package dev.itsdropper.vantaboost.performance;
 
 import dev.itsdropper.vantaboost.VantaBoost;
 import net.minecraft.client.Minecraft;
-import org.lwjgl.glfw.GLFW;
+import com.mojang.blaze3d.platform.InputConstants;
 
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
@@ -34,11 +34,11 @@ public final class FrameTimeCapture {
     }
 
     /**
-     * Starts or stops capture from the keyboard event callback. GLFW repeat
+     * Starts or stops capture from the keyboard event callback. Repeat
      * events are ignored, and no keyboard polling is added to the frame loop.
      */
     public static void onKeyEvent(int key, int action) {
-        if (key != GLFW.GLFW_KEY_F8 || action != GLFW.GLFW_PRESS) {
+        if (key != InputConstants.KEY_F8 || action != InputConstants.PRESS) {
             return;
         }
 
