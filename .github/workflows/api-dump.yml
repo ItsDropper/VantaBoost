@@ -1,0 +1,35 @@
+name: API dump
+on:
+  workflow_dispatch:
+  push:
+    branches: ["mc-26.2"]
+    paths: [".github/workflows/api-dump.yml"]
+jobs:
+  dump:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: "25" }
+      - uses: gradle/actions/setup-gradle@v4
+        with: { gradle-version: "9.5.1" }
+      - name: Resolve game jar
+        run: gradle --no-daemon compileJava || true
+      - name: Dump
+        run: |
+          MC=$(grep '^minecraft_version=' gradle.properties | cut -d= -f2)
+          JAR=$(ls ~/.gradle/caches/fabric-loom/$MC/minecraft-client.jar)
+          echo "=====API-BEGIN====="
+          echo "--- VulkanRenderPipeline"
+          javap -p -cp "$JAR" com.mojang.blaze3d.vulkan.VulkanRenderPipeline | cut -c1-230
+          echo "--- VulkanRenderPipeline code near vkCreateGraphicsPipelines"
+          javap -p -c -cp "$JAR" com.mojang.blaze3d.vulkan.VulkanRenderPipeline | grep -B14 -A6 "vkCreateGraphicsPipelines" | cut -c1-200
+          echo "--- VulkanDevice"
+          javap -p -cp "$JAR" com.mojang.blaze3d.vulkan.VulkanDevice | cut -c1-230
+          echo "--- VulkanRenderPass fields+methods"
+          javap -p -cp "$JAR" 'com.mojang.blaze3d.vulkan.VulkanRenderPass' | cut -c1-230
+          echo "--- pushDescriptors around BufferView"
+          javap -p -c -cp "$JAR" com.mojang.blaze3d.vulkan.VulkanRenderPass | awk '/pushDescriptors\(\);/{f=1} f&&/lambda\$pushDescriptors\$0/&&/^  /{exit} f' | awk 'NR>=1' | sed -n '/ 7[0-9][0-9]:/p;/ 8[0-4][0-9]:/p' | cut -c1-210
+          echo "--- lambda"
+          javap -p -c -cp "$JAR" com.mojang.blaze3d.vulkan.VulkanRenderPass | grep -A14 'lambda$pushDescriptors$0(long)' | cut -c1-200
+          echo "=====API-END====="
