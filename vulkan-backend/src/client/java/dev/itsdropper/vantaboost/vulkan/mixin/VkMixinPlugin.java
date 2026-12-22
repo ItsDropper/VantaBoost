@@ -171,7 +171,7 @@ public final class VkMixinPlugin implements IMixinConfigPlugin {
 
     /**
      * GlBuffer allocates its integer identity in its constructor with
-     * GL15C.glGenBuffers(). SodiumCommands stores Vulkan allocations separately,
+     * GL20C.glGenBuffers(). SodiumCommands stores Vulkan allocations separately,
      * so this value is only an identity key there. Keep native GL allocation on
      * OpenGL launches, but generate a harmless unique key on Vulkan launches.
      */
