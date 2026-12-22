@@ -129,6 +129,7 @@ public final class VkGpuDevice implements GpuDeviceBackend {
 	}
 
 	public void setVsync(boolean vsync) {
+		VkBoot.setVsync(vsync);
 		presenter.setVsync(vsync);
 	}
 
