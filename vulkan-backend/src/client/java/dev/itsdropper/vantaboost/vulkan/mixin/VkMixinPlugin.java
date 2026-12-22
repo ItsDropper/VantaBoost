@@ -21,7 +21,7 @@ public final class VkMixinPlugin implements IMixinConfigPlugin {
     private static final String SODIUM_SYNC_MIXIN =
             "dev.itsdropper.vantaboost.vulkan.mixin.sodium.SodiumPostRenderMixin";
     private static final String SYNC_COMPAT_OWNER =
-            "dev/itsdropper/vantaboost/vulkan/mixin/sodium/SodiumSyncCompat";
+            "dev/itsdropper/vantaboost/vulkan/compat/SodiumSyncCompat";
     private boolean enabled;
 
     @Override public void onLoad(String mixinPackage) {
