@@ -1,6 +1,7 @@
 package dev.itsdropper.vantaboost.vulkan.mc;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 
@@ -18,19 +19,19 @@ import static org.lwjgl.vulkan.VK13.VK_PIPELINE_STAGE_2_ALL_TRANSFER_BIT;
 class VkMeshShaderSourceTest {
 
     @Test
-    void gpuMeshTerrainUsesQuadExpandedPathByDefault() {
+    void gpuMeshTerrainRemainsExplicitOptIn() {
         Properties legacyForcedConfig = new Properties();
         legacyForcedConfig.setProperty("gpuMeshPath", "true");
         legacyForcedConfig.setProperty("gpuMeshPathExperimental", "true");
-        assertTrue(!VantaBoostSettings.readGpuMeshPath(legacyForcedConfig),
+        assertFalse(VantaBoostSettings.readGpuMeshPath(legacyForcedConfig),
                 "legacy forced-enable configs must not reactivate the old mesh path");
 
         Properties optedInConfig = new Properties();
         optedInConfig.setProperty("gpuMeshPathQuadExpansion", "true");
         assertTrue(VantaBoostSettings.readGpuMeshPath(optedInConfig));
 
-        assertTrue(VantaBoostSettings.readGpuMeshPath(new Properties()),
-                "the GPU-driven terrain path must be enabled by default on capable devices");
+        assertFalse(VantaBoostSettings.readGpuMeshPath(new Properties()),
+                "the GPU-driven terrain path must remain opt-in until hardware validation");
     }
 
 
