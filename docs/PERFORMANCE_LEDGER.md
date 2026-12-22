@@ -15,7 +15,7 @@
 - Implementation commit: `f63b46a8e1b43b5f42048a608d85c6ebf86e8dce`
 - Benchmark scenarios and repetitions: Pending target Windows machine. Compare identical world, camera, render distance, resolution, VSync/FPS cap, mod list, and RTSS state before/after. Capture render-thread CPU profile, average/p50/p95/p99 frame times, FPS, and RTSS log occurrence count over a fixed warm measurement interval. Confirm one initial scan followed by no repeated scans.
 - Before/after distributions: None yet. The uploaded log establishes the repeated-call baseline, not a controlled FPS measurement.
-- Regressions: None known; CI compilation and smoke validation pending.
+- Regressions: None known; Windows runtime and target-hardware performance validation pending.
 - Validation evidence: Unit tests check both WGL call-site rewrites and fail-fast behavior. [CI run #51073183989](https://github.com/ItsDropper/VantaBoost/actions/runs/51073183989) passed Gradle build/tests, the Vulkan backend with Sodium smoke launch, client mixin application, default/entity-only/block-entity-only/explicitly-disabled optimization-mixin smoke launches, and JAR upload. The smoke launch's Mixin postApply callback found and rewrote exactly two WGL calls.
 - Rollback condition: Revert if OpenGL context-replacement detection changes, the Vulkan client fails to initialize, the sentinel does not eliminate per-frame scans, or target-hardware p95/p99 frame time regresses.
 - Decision and rationale: Keep pending CI and Windows runtime validation. This is a source-supported fix for an observed per-frame CPU workload; do not mark it performance-accepted until measured on target hardware.
