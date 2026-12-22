@@ -87,3 +87,8 @@ OpenGL remains the fallback. No backend switch may happen after the window/conte
 7. Compare identical scenes and settings using CPU frame time, GPU time, p50/p95/p99, 1% lows, utilization and frame pacing.
 
 Compilation alone does not establish correct rendering, and correct rendering alone does not establish an FPS gain.
+
+
+## Sodium 0.8.11 post-render synchronization
+
+Sodium installs a post-render callback on `Minecraft.runTick` that issues an OpenGL sync fence. A Vulkan-only GLFW window has no current OpenGL context, so allowing that callback to execute aborts the JVM in LWJGL's native `glFenceSync` call. The Vulkan backend now cancels only Sodium's `handler$cdb000$sodium$postRender` callback while its Vulkan device is active; Vulkan frame submission and synchronization remain owned by the Vulkan presenter. OpenGL launches retain Sodium's original callback. The injection is deliberately pinned to the Sodium 0.8.11 handler present in the supported 26.1 runtime and uses a required injection so an upstream handler rename fails visibly rather than silently restoring the crash.
