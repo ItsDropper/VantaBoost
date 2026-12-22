@@ -52,8 +52,18 @@ public abstract class ClientSmokeTestMixin {
                 throw new IllegalStateException("Vulkan smoke launch has no active VkGpuDevice");
             }
 
+            // Loading SodiumConfigBuilder applies the exact mixin used by Video Settings.
+            // Its capability provider must not ask LWJGL for a current GL context on Vulkan.
+            Class.forName(
+                    "net.caffeinemc.mods.sodium.client.gui.SodiumConfigBuilder", true, classLoader);
+
             Class<?> factory = Class.forName(
                     "dev.itsdropper.vantaboost.vulkan.VkSodium", true, classLoader);
+            Object capabilities = factory.getMethod("capabilities").invoke(null);
+            if (capabilities == null) {
+                throw new IllegalStateException("Sodium Vulkan capability provider returned null");
+            }
+
             Object sodiumDevice = factory.getMethod("createRenderDevice").invoke(null);
             Class<?> renderDeviceApi = Class.forName(
                     "net.caffeinemc.mods.sodium.client.gl.device.RenderDevice", false, classLoader);
@@ -65,6 +75,7 @@ public abstract class ClientSmokeTestMixin {
                 throw new IllegalStateException("Sodium Vulkan adapter returned a null mutable buffer");
             }
 
+            System.out.println("VantaBoost Sodium/Vulkan video-settings capability smoke test passed");
             System.out.println("VantaBoost Sodium/Vulkan GlBuffer construction smoke test passed");
         } catch (ReflectiveOperationException exception) {
             throw new IllegalStateException(
