@@ -9,6 +9,8 @@ import org.objectweb.asm.Opcodes;
 import org.objectweb.asm.tree.AbstractInsnNode;
 import org.objectweb.asm.tree.ClassNode;
 import org.objectweb.asm.tree.MethodInsnNode;
+import org.objectweb.asm.tree.InsnNode;
+import org.objectweb.asm.tree.TypeInsnNode;
 import org.objectweb.asm.tree.MethodNode;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -22,6 +24,12 @@ public final class VkMixinPlugin implements IMixinConfigPlugin {
             "dev.itsdropper.vantaboost.vulkan.mixin.sodium.SodiumPostRenderMixin";
     private static final String SYNC_COMPAT_OWNER =
             "dev/itsdropper/vantaboost/vulkan/compat/SodiumSyncCompat";
+    private static final String RENDER_DEVICE_MIXIN =
+            "dev.itsdropper.vantaboost.vulkan.mixin.sodium.RedirectRenderDeviceMixin";
+    private static final String GL_RENDER_DEVICE_OWNER =
+            "net/caffeinemc/mods/sodium/client/gl/device/GLRenderDevice";
+    private static final String SODIUM_RENDER_DEVICE_DESC =
+            "()Lnet/caffeinemc/mods/sodium/client/gl/device/RenderDevice;";
     private boolean enabled;
 
     @Override public void onLoad(String mixinPackage) {
@@ -53,6 +61,10 @@ public final class VkMixinPlugin implements IMixinConfigPlugin {
      */
     @Override
     public void postApply(String targetClassName, ClassNode targetClass, String mixinClassName, IMixinInfo mixinInfo) {
+        if (RENDER_DEVICE_MIXIN.equals(mixinClassName)) {
+            redirectSodiumRenderDevice(targetClass);
+            return;
+        }
         if (!SODIUM_SYNC_MIXIN.equals(mixinClassName)) {
             return;
         }
@@ -98,6 +110,55 @@ public final class VkMixinPlugin implements IMixinConfigPlugin {
 
         LOGGER.info("Bridged Sodium's GL fence calls: OpenGL launches retain native GL sync; "
                 + "Vulkan launches use no-op fence tokens backed by VkStream's timeline semaphore.");
+    }
+
+    /**
+     * Sodium eagerly constructs GLRenderDevice from RenderDevice.<clinit>.
+     * That constructor queries GL capabilities, which do not exist with our
+     * GLFW_NO_API Vulkan window. Route the singleton through the backend
+     * factory, preserving GLRenderDevice when Vulkan did not initialize.
+     */
+    private static void redirectSodiumRenderDevice(ClassNode targetClass) {
+        int replacements = 0;
+        for (MethodNode method : targetClass.methods) {
+            if (!"<clinit>".equals(method.name)) {
+                continue;
+            }
+
+            for (AbstractInsnNode instruction = method.instructions.getFirst();
+                    instruction != null;) {
+                AbstractInsnNode next = instruction.getNext();
+                if (instruction instanceof TypeInsnNode allocation
+                        && allocation.getOpcode() == Opcodes.NEW
+                        && GL_RENDER_DEVICE_OWNER.equals(allocation.desc)) {
+                    AbstractInsnNode duplicate = allocation.getNext();
+                    AbstractInsnNode constructor = duplicate == null ? null : duplicate.getNext();
+                    if (!(duplicate instanceof InsnNode dup) || dup.getOpcode() != Opcodes.DUP
+                            || !(constructor instanceof MethodInsnNode init)
+                            || init.getOpcode() != Opcodes.INVOKESPECIAL
+                            || !GL_RENDER_DEVICE_OWNER.equals(init.owner)
+                            || !"<init>".equals(init.name) || !"()V".equals(init.desc)) {
+                        throw new IllegalStateException("Sodium GLRenderDevice constructor bytecode changed in "
+                                + targetClass.name);
+                    }
+
+                    method.instructions.remove(allocation);
+                    method.instructions.remove(duplicate);
+                    method.instructions.set(init, new MethodInsnNode(Opcodes.INVOKESTATIC,
+                            "dev/itsdropper/vantaboost/vulkan/VkSodium",
+                            "createRenderDevice", SODIUM_RENDER_DEVICE_DESC, false));
+                    replacements++;
+                }
+                instruction = next;
+            }
+        }
+
+        if (replacements != 1) {
+            throw new IllegalStateException("Expected exactly one eager GLRenderDevice allocation in "
+                    + targetClass.name + " but redirected " + replacements
+                    + ". Refusing to initialize Sodium against a Vulkan-only window.");
+        }
+        LOGGER.info("Redirected Sodium RenderDevice initialization through VantaBoost's Vulkan-aware device factory.");
     }
 
     private static MethodInsnNode compatibilityCall(String name, String descriptor) {
