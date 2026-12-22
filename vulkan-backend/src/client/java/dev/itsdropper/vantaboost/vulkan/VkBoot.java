@@ -5,6 +5,8 @@ import dev.itsdropper.vantaboost.vulkan.mc.VkGpuDevice;
 import net.fabricmc.loader.api.FabricLoader;
 import com.mojang.blaze3d.shaders.ShaderSource;
 import org.lwjgl.glfw.GLFWVulkan;
+import org.lwjgl.opengl.WGL;
+import org.lwjgl.system.MemoryStack;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -16,6 +18,7 @@ public final class VkBoot {
     private static Boolean active;
     private static VkGpuDevice device;
     private static boolean vsync;
+    private static final long VULKAN_WGL_CONTEXT_SENTINEL = Long.MIN_VALUE;
 
     private VkBoot() {}
 
@@ -55,6 +58,16 @@ public final class VkBoot {
             LOGGER.error("Vulkan device initialization failed after the no-API window was created. OpenGL fallback is no longer possible in this process.", error);
             throw new IllegalStateException("VantaBoost Vulkan initialization failed; remove -Dvantaboost.vulkan=true to launch with OpenGL", error);
         }
+    }
+
+    /**
+     * Sodium polls WGL from its OpenGL context-replacement check after every
+     * presented frame. A Vulkan-only window has no WGL context; returning NULL
+     * forever makes Sodium repeat its post-launch checks every frame. Use a
+     * stable sentinel for Vulkan so Sodium performs that check only once.
+     */
+    public static long wglGetCurrentContext(MemoryStack stack) {
+        return device != null ? VULKAN_WGL_CONTEXT_SENTINEL : WGL.wglGetCurrentContext(stack);
     }
 
     /** Minecraft may set VSync before or after the Vulkan device is created. */
