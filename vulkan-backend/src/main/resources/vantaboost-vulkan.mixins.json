@@ -13,7 +13,8 @@
     "sodium.RedirectRenderDeviceMixin",
     "sodium.RedirectGlBufferMixin",
     "sodium.RedirectSodiumConfigMixin",
-    "sodium.SkipOpenGlNvidiaWorkaroundMixin"
+    "sodium.SkipOpenGlNvidiaWorkaroundMixin",
+    "sodium.SodiumPostRenderMixin"
   ],
   "injectors": {
     "defaultRequire": 1
