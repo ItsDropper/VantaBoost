@@ -28,7 +28,7 @@ public final class VkMixinPlugin implements IMixinConfigPlugin {
             "dev.itsdropper.vantaboost.vulkan.mixin.sodium.RedirectRenderDeviceMixin";
     private static final String GL_BUFFER_MIXIN =
             "dev.itsdropper.vantaboost.vulkan.mixin.sodium.RedirectGlBufferMixin";
-    private static final String GL15C_OWNER = "org/lwjgl/opengl/GL15C";
+    private static final String GL20C_OWNER = "org/lwjgl/opengl/GL20C";
     private static final String VK_SODIUM_OWNER = "dev/itsdropper/vantaboost/vulkan/VkSodium";
     private static final String GL_RENDER_DEVICE_OWNER =
             "net/caffeinemc/mods/sodium/client/gl/device/GLRenderDevice";
@@ -187,7 +187,7 @@ public final class VkMixinPlugin implements IMixinConfigPlugin {
                 AbstractInsnNode next = instruction.getNext();
                 if (instruction instanceof MethodInsnNode call
                         && call.getOpcode() == Opcodes.INVOKESTATIC
-                        && GL15C_OWNER.equals(call.owner)
+                        && GL20C_OWNER.equals(call.owner)
                         && "glGenBuffers".equals(call.name)
                         && "()I".equals(call.desc)) {
                     method.instructions.set(call, new MethodInsnNode(Opcodes.INVOKESTATIC,
@@ -199,7 +199,7 @@ public final class VkMixinPlugin implements IMixinConfigPlugin {
         }
 
         if (replacements != 1) {
-            throw new IllegalStateException("Expected exactly one GL15C.glGenBuffers call in "
+            throw new IllegalStateException("Expected exactly one GL20C.glGenBuffers call in "
                     + targetClass.name + " constructor but redirected " + replacements
                     + ". Refusing to construct Sodium buffers without a Vulkan-safe identity.");
         }
