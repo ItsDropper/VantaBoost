@@ -26,6 +26,10 @@ public final class VkMixinPlugin implements IMixinConfigPlugin {
             "dev/itsdropper/vantaboost/vulkan/compat/SodiumSyncCompat";
     private static final String RENDER_DEVICE_MIXIN =
             "dev.itsdropper.vantaboost.vulkan.mixin.sodium.RedirectRenderDeviceMixin";
+    private static final String GL_BUFFER_MIXIN =
+            "dev.itsdropper.vantaboost.vulkan.mixin.sodium.RedirectGlBufferMixin";
+    private static final String GL15C_OWNER = "org/lwjgl/opengl/GL15C";
+    private static final String VK_SODIUM_OWNER = "dev/itsdropper/vantaboost/vulkan/VkSodium";
     private static final String GL_RENDER_DEVICE_OWNER =
             "net/caffeinemc/mods/sodium/client/gl/device/GLRenderDevice";
     private static final String SODIUM_RENDER_DEVICE_DESC =
@@ -63,6 +67,10 @@ public final class VkMixinPlugin implements IMixinConfigPlugin {
     public void postApply(String targetClassName, ClassNode targetClass, String mixinClassName, IMixinInfo mixinInfo) {
         if (RENDER_DEVICE_MIXIN.equals(mixinClassName)) {
             redirectSodiumRenderDevice(targetClass);
+            return;
+        }
+        if (GL_BUFFER_MIXIN.equals(mixinClassName)) {
+            redirectSodiumBufferAllocation(targetClass);
             return;
         }
         if (!SODIUM_SYNC_MIXIN.equals(mixinClassName)) {
@@ -159,6 +167,43 @@ public final class VkMixinPlugin implements IMixinConfigPlugin {
                     + ". Refusing to initialize Sodium against a Vulkan-only window.");
         }
         LOGGER.info("Redirected Sodium RenderDevice initialization through VantaBoost's Vulkan-aware device factory.");
+    }
+
+    /**
+     * GlBuffer allocates its integer identity in its constructor with
+     * GL15C.glGenBuffers(). SodiumCommands stores Vulkan allocations separately,
+     * so this value is only an identity key there. Keep native GL allocation on
+     * OpenGL launches, but generate a harmless unique key on Vulkan launches.
+     */
+    private static void redirectSodiumBufferAllocation(ClassNode targetClass) {
+        int replacements = 0;
+        for (MethodNode method : targetClass.methods) {
+            if (!"<init>".equals(method.name)) {
+                continue;
+            }
+
+            for (AbstractInsnNode instruction = method.instructions.getFirst();
+                    instruction != null;) {
+                AbstractInsnNode next = instruction.getNext();
+                if (instruction instanceof MethodInsnNode call
+                        && call.getOpcode() == Opcodes.INVOKESTATIC
+                        && GL15C_OWNER.equals(call.owner)
+                        && "glGenBuffers".equals(call.name)
+                        && "()I".equals(call.desc)) {
+                    method.instructions.set(call, new MethodInsnNode(Opcodes.INVOKESTATIC,
+                            VK_SODIUM_OWNER, "genBuffer", "()I", false));
+                    replacements++;
+                }
+                instruction = next;
+            }
+        }
+
+        if (replacements != 1) {
+            throw new IllegalStateException("Expected exactly one GL15C.glGenBuffers call in "
+                    + targetClass.name + " constructor but redirected " + replacements
+                    + ". Refusing to construct Sodium buffers without a Vulkan-safe identity.");
+        }
+        LOGGER.info("Redirected Sodium GlBuffer identity allocation through VantaBoost's Vulkan-aware buffer factory.");
     }
 
     private static MethodInsnNode compatibilityCall(String name, String descriptor) {
