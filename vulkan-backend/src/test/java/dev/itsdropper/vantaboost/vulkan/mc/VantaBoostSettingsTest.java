@@ -9,8 +9,8 @@ import org.junit.jupiter.api.Test;
 
 class VantaBoostSettingsTest {
     @Test
-    void enablesGpuMeshPathByDefault() {
-        assertTrue(VantaBoostSettings.readGpuMeshPath(new Properties()));
+    void keepsGpuMeshPathDisabledByDefault() {
+        assertFalse(VantaBoostSettings.readGpuMeshPath(new Properties()));
     }
 
     @Test
