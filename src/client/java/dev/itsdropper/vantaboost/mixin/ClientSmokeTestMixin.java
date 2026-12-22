@@ -27,12 +27,48 @@ public abstract class ClientSmokeTestMixin {
             return;
         }
 
+        // Force the exact Sodium buffer-construction path that terrain setup uses.
+        // This runs only in the dedicated Sodium + Vulkan CI smoke launch.
+        if (vantaboost$completedRunTicks == 0) {
+            vantaboost$verifySodiumBufferBridge(Minecraft.class.getClassLoader());
+        }
+
         // Reaching the next runTick HEAD proves the previous RETURN callbacks
         // completed, including Sodium's post-render synchronization callback.
         if (++vantaboost$completedRunTicks >= 2) {
             System.out.println("VantaBoost Sodium/Vulkan runTick smoke test passed after "
                     + (vantaboost$completedRunTicks - 1) + " completed runTick return");
             Runtime.getRuntime().halt(0);
+        }
+    }
+
+    @Unique
+    private static void vantaboost$verifySodiumBufferBridge(ClassLoader classLoader) {
+        try {
+            Class<?> boot = Class.forName(
+                    "dev.itsdropper.vantaboost.vulkan.VkBoot", true, classLoader);
+            Object device = boot.getMethod("device").invoke(null);
+            if (device == null) {
+                throw new IllegalStateException("Vulkan smoke launch has no active VkGpuDevice");
+            }
+
+            Class<?> factory = Class.forName(
+                    "dev.itsdropper.vantaboost.vulkan.VkSodium", true, classLoader);
+            Object sodiumDevice = factory.getMethod("createRenderDevice").invoke(null);
+            Class<?> renderDeviceApi = Class.forName(
+                    "net.caffeinemc.mods.sodium.client.gl.device.RenderDevice", false, classLoader);
+            Object commands = renderDeviceApi.getMethod("createCommandList").invoke(sodiumDevice);
+            Class<?> commandListApi = Class.forName(
+                    "net.caffeinemc.mods.sodium.client.gl.device.CommandList", false, classLoader);
+            Object buffer = commandListApi.getMethod("createMutableBuffer").invoke(commands);
+            if (buffer == null) {
+                throw new IllegalStateException("Sodium Vulkan adapter returned a null mutable buffer");
+            }
+
+            System.out.println("VantaBoost Sodium/Vulkan GlBuffer construction smoke test passed");
+        } catch (ReflectiveOperationException exception) {
+            throw new IllegalStateException(
+                    "Sodium/Vulkan buffer bridge failed before terrain initialization", exception);
         }
     }
 
