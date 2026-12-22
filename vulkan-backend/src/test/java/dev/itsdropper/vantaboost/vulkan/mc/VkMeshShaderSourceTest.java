@@ -18,7 +18,7 @@ import static org.lwjgl.vulkan.VK13.VK_PIPELINE_STAGE_2_ALL_TRANSFER_BIT;
 class VkMeshShaderSourceTest {
 
     @Test
-    void experimentalMeshTerrainRequiresNewExplicitOptIn() {
+    void gpuMeshTerrainUsesQuadExpandedPathByDefault() {
         Properties legacyForcedConfig = new Properties();
         legacyForcedConfig.setProperty("gpuMeshPath", "true");
         legacyForcedConfig.setProperty("gpuMeshPathExperimental", "true");
@@ -29,8 +29,8 @@ class VkMeshShaderSourceTest {
         optedInConfig.setProperty("gpuMeshPathQuadExpansion", "true");
         assertTrue(VantaBoostSettings.readGpuMeshPath(optedInConfig));
 
-        assertTrue(!VantaBoostSettings.readGpuMeshPath(new Properties()),
-                "the known-good indexed terrain path must remain the default");
+        assertTrue(VantaBoostSettings.readGpuMeshPath(new Properties()),
+                "the GPU-driven terrain path must be enabled by default on capable devices");
     }
 
 
