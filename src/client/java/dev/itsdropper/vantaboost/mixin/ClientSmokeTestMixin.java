@@ -110,6 +110,9 @@ public abstract class ClientSmokeTestMixin {
         }
 
         System.out.println("VantaBoost mixin smoke test passed");
+        if (!Boolean.getBoolean("vantaboost.vulkan")) {
+            Runtime.getRuntime().halt(0);
+        }
     }
 
     @Unique
