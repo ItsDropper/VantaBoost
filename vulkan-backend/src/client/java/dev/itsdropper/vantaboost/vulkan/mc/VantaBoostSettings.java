@@ -17,10 +17,9 @@ public final class VantaBoostSettings {
         return FabricLoader.getInstance().getConfigDir().resolve("vantaboost.properties");
     }
     private static final String GPU_MESH_PATH_PROPERTY = "gpuMeshPathQuadExpansion";
-    // Prefer the GPU-driven path on capable hardware. SodiumTerrain still checks every required
-    // feature, buffer address, vertex layout and dispatch limit, and falls back to indexed draws
-    // when the device or current terrain pass is incompatible. Users can persistently disable it.
-    private static volatile boolean gpuMeshPath = true;
+    // The indexed renderer is the known-good path. Mesh shaders remain opt-in until the
+    // quad-expanded path is verified on real hardware across supported drivers.
+    private static volatile boolean gpuMeshPath = false;
 
     private VantaBoostSettings() {}
 
@@ -38,12 +37,12 @@ public final class VantaBoostSettings {
         gpuMeshPath = readGpuMeshPath(properties);
         LoggerFactory.getLogger("vantaboost-vulkan").info(
                 "GPU-driven terrain path {} (config key: {})",
-                gpuMeshPath ? "enabled by default or user preference" : "disabled by user preference",
+                gpuMeshPath ? "enabled by user preference" : "disabled by default or user preference",
                 GPU_MESH_PATH_PROPERTY);
     }
 
     static boolean readGpuMeshPath(Properties properties) {
-        return Boolean.parseBoolean(properties.getProperty(GPU_MESH_PATH_PROPERTY, "true"));
+        return Boolean.parseBoolean(properties.getProperty(GPU_MESH_PATH_PROPERTY, "false"));
     }
 
     public static boolean gpuMeshPath() {
