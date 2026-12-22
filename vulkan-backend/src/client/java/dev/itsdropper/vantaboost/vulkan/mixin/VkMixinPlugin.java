@@ -28,6 +28,8 @@ public final class VkMixinPlugin implements IMixinConfigPlugin {
             "dev.itsdropper.vantaboost.vulkan.mixin.sodium.RedirectRenderDeviceMixin";
     private static final String GL_BUFFER_MIXIN =
             "dev.itsdropper.vantaboost.vulkan.mixin.sodium.RedirectGlBufferMixin";
+    private static final String CONFIG_MIXIN =
+            "dev.itsdropper.vantaboost.vulkan.mixin.sodium.RedirectSodiumConfigMixin";
     private static final String GL20C_OWNER = "org/lwjgl/opengl/GL20C";
     private static final String VK_SODIUM_OWNER = "dev/itsdropper/vantaboost/vulkan/VkSodium";
     private static final String GL_RENDER_DEVICE_OWNER =
@@ -71,6 +73,10 @@ public final class VkMixinPlugin implements IMixinConfigPlugin {
         }
         if (GL_BUFFER_MIXIN.equals(mixinClassName)) {
             redirectSodiumBufferAllocation(targetClass);
+            return;
+        }
+        if (CONFIG_MIXIN.equals(mixinClassName)) {
+            redirectSodiumCapabilities(targetClass);
             return;
         }
         if (!SODIUM_SYNC_MIXIN.equals(mixinClassName)) {
@@ -204,6 +210,41 @@ public final class VkMixinPlugin implements IMixinConfigPlugin {
                     + ". Refusing to construct Sodium buffers without a Vulkan-safe identity.");
         }
         LOGGER.info("Redirected Sodium GlBuffer identity allocation through VantaBoost's Vulkan-aware buffer factory.");
+    }
+
+    /**
+     * Sodium's video settings evaluate OpenGL capability flags while creating
+     * the No Error Context option. A Vulkan-only window has no current GL
+     * context, so GL.getCapabilities() throws when the page is opened.
+     * VkSodium returns an empty capability set for Vulkan and delegates to
+     * LWJGL unchanged on an OpenGL launch.
+     */
+    private static void redirectSodiumCapabilities(ClassNode targetClass) {
+        final String descriptor = "()Lorg/lwjgl/opengl/GLCapabilities;";
+        int replacements = 0;
+        for (MethodNode method : targetClass.methods) {
+            for (AbstractInsnNode instruction = method.instructions.getFirst();
+                    instruction != null;) {
+                AbstractInsnNode next = instruction.getNext();
+                if (instruction instanceof MethodInsnNode call
+                        && call.getOpcode() == Opcodes.INVOKESTATIC
+                        && "org/lwjgl/opengl/GL".equals(call.owner)
+                        && "getCapabilities".equals(call.name)
+                        && descriptor.equals(call.desc)) {
+                    method.instructions.set(call, new MethodInsnNode(Opcodes.INVOKESTATIC,
+                            VK_SODIUM_OWNER, "capabilities", descriptor, false));
+                    replacements++;
+                }
+                instruction = next;
+            }
+        }
+
+        if (replacements != 1) {
+            throw new IllegalStateException("Expected exactly one GL.getCapabilities call in "
+                    + targetClass.name + " but redirected " + replacements
+                    + ". Refusing to expose Sodium video settings to a Vulkan-only window.");
+        }
+        LOGGER.info("Redirected Sodium video-settings capability checks to VantaBoost's Vulkan-safe provider.");
     }
 
     private static MethodInsnNode compatibilityCall(String name, String descriptor) {
