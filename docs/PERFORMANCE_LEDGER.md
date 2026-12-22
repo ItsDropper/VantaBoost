@@ -1,6 +1,6 @@
 ### [VB-26-R1] Stop Sodium's per-frame WGL/module scan on Vulkan
 
-- Status: Implemented — Gradle/CI validation pending; Windows runtime and target-hardware performance validation required
+- Status: Implemented — Gradle, unit tests, Vulkan/Sodium startup smoke, and all client mixin smoke tests passed; Windows runtime and target-hardware performance validation required
 - Target Minecraft version: 26.1.2 with Sodium 0.8.11 and the VantaBoost Vulkan backend
 - Subsystem: Render-thread presentation callback and Windows compatibility checks
 - Relevant source paths: `vulkan-backend/src/client/java/dev/itsdropper/vantaboost/vulkan/mixin/sodium/SodiumRenderSystemMixin.java`, `VkMixinPlugin.java`, `VkBoot.java`, and `VulkanCompatibilityTest.java`; upstream Sodium 0.8.11 `RenderSystemMixin` and `ModuleScanner`
@@ -16,7 +16,7 @@
 - Benchmark scenarios and repetitions: Pending target Windows machine. Compare identical world, camera, render distance, resolution, VSync/FPS cap, mod list, and RTSS state before/after. Capture render-thread CPU profile, average/p50/p95/p99 frame times, FPS, and RTSS log occurrence count over a fixed warm measurement interval. Confirm one initial scan followed by no repeated scans.
 - Before/after distributions: None yet. The uploaded log establishes the repeated-call baseline, not a controlled FPS measurement.
 - Regressions: None known; CI compilation and smoke validation pending.
-- Validation evidence: Unit test checks both WGL call-site rewrites and fail-fast behavior. Full Gradle build and Vulkan+Sodium client smoke test are running.
+- Validation evidence: Unit tests check both WGL call-site rewrites and fail-fast behavior. [CI run #51073183989](https://github.com/ItsDropper/VantaBoost/actions/runs/51073183989) passed Gradle build/tests, the Vulkan backend with Sodium smoke launch, client mixin application, default/entity-only/block-entity-only/explicitly-disabled optimization-mixin smoke launches, and JAR upload. The smoke launch's Mixin postApply callback found and rewrote exactly two WGL calls.
 - Rollback condition: Revert if OpenGL context-replacement detection changes, the Vulkan client fails to initialize, the sentinel does not eliminate per-frame scans, or target-hardware p95/p99 frame time regresses.
 - Decision and rationale: Keep pending CI and Windows runtime validation. This is a source-supported fix for an observed per-frame CPU workload; do not mark it performance-accepted until measured on target hardware.
 
