@@ -23,7 +23,7 @@ class VulkanCompatibilityTest {
             handler.instructions.add(new InsnNode(Opcodes.ACONST_NULL));
             handler.instructions.add(new MethodInsnNode(Opcodes.INVOKESTATIC,
                     "org/lwjgl/opengl/WGL", "wglGetCurrentContext",
-                    "(Lorg/lwjgl/system/MemoryStack;)J", false));
+                    "(Ljava/nio/IntBuffer;)J", false));
             handler.instructions.add(new InsnNode(Opcodes.POP2));
         }
         handler.instructions.add(new InsnNode(Opcodes.RETURN));
@@ -37,7 +37,7 @@ class VulkanCompatibilityTest {
                     && call.getOpcode() == Opcodes.INVOKESTATIC
                     && call.owner.equals("dev/itsdropper/vantaboost/vulkan/VkBoot")
                     && call.name.equals("wglGetCurrentContext")
-                    && call.desc.equals("(Lorg/lwjgl/system/MemoryStack;)J")) {
+                    && call.desc.equals("(Ljava/nio/IntBuffer;)J")) {
                 redirected++;
             }
         }
