@@ -17,7 +17,7 @@ public final class SodiumSyncCompat {
     private SodiumSyncCompat() {
     }
 
-    public static long glFenceSync(long condition, int flags) {
+    public static long glFenceSync(int condition, int flags) {
         if (VkBoot.device() != null) {
             return VULKAN_FENCE_SENTINEL;
         }
