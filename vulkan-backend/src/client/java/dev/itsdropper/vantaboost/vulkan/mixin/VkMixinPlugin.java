@@ -73,7 +73,7 @@ public final class VkMixinPlugin implements IMixinConfigPlugin {
                 if (instruction instanceof MethodInsnNode call
                         && call.getOpcode() == Opcodes.INVOKESTATIC
                         && "org/lwjgl/opengl/GL32C".equals(call.owner)) {
-                    if (postRender && "glFenceSync".equals(call.name) && "(JI)J".equals(call.desc)) {
+                    if (postRender && "glFenceSync".equals(call.name) && "(II)J".equals(call.desc)) {
                         method.instructions.set(call, compatibilityCall("glFenceSync", call.desc));
                         fenceCalls++;
                     } else if (preRender && "glClientWaitSync".equals(call.name)
