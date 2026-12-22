@@ -1,3 +1,25 @@
+### [VB-26-R1] Stop Sodium's per-frame WGL/module scan on Vulkan
+
+- Status: Implemented — Gradle/CI validation pending; Windows runtime and target-hardware performance validation required
+- Target Minecraft version: 26.1.2 with Sodium 0.8.11 and the VantaBoost Vulkan backend
+- Subsystem: Render-thread presentation callback and Windows compatibility checks
+- Relevant source paths: `vulkan-backend/src/client/java/dev/itsdropper/vantaboost/vulkan/mixin/sodium/SodiumRenderSystemMixin.java`, `VkMixinPlugin.java`, `VkBoot.java`, and `VulkanCompatibilityTest.java`; upstream Sodium 0.8.11 `RenderSystemMixin` and `ModuleScanner`
+- Profile artifact and commit: User-supplied `Search.txt`, captured on 2026-12-22. It contains 1,166 repeated RTSS detection messages between 14:53:29 and 14:53:36, with a module-directory scan and executable version read repeated for each occurrence. Implementation commit: `f63b46a8e1b43b5f42048a608d85c6ebf86e8dce`.
+- Measured baseline cost: 1,166 RTSS/module-scan invocations are visible in approximately seven seconds of log timestamps (about 160 per second). No per-call CPU duration or controlled FPS/frame-time capture is available, so this is invocation-frequency evidence, not a millisecond cost measurement.
+- Root cause: Sodium 0.8.11's Windows `RenderSystemMixin.preSwapBuffers` checks `WGL.wglGetCurrentContext(null)`. On a Vulkan-only window there is no WGL context, so the value remains NULL. The callback therefore repeats `GlContextInfo`, `PostLaunchChecks`, and `ModuleScanner.checkModules` on every presented frame instead of reaching its stable-context fast path.
+- Hypothesis: Return a stable, non-null sentinel from the WGL context query while the Vulkan device is active. Sodium will run its initial check once, store the sentinel, then take the unchanged-context fast path on subsequent frames. OpenGL must continue calling the native WGL function and preserve context-replacement detection.
+- Proposed mechanism: A priority-2000 RenderSystem marker runs after Sodium's default-priority mixin. Its plugin callback rewrites both generated `WGL.wglGetCurrentContext(IntBuffer)` calls in Sodium's `preSwapBuffers` handler to `VkBoot.wglGetCurrentContext(IntBuffer)`. The wrapper returns `Long.MIN_VALUE` only while the Vulkan device exists; otherwise it delegates directly to LWJGL. The plugin fails closed unless exactly two expected call sites are found.
+- Expected metrics: Reduce Sodium's RTSS/module scanning from per-frame frequency to one initial scan per launch, remove repeated module enumeration, version-file reads, logging, and repeated post-launch checks. Render-thread CPU time and p95/p99 frame times should improve if this path was the dominant bottleneck. FPS improvement is not yet measured.
+- Correctness constraints: Preserve the first compatibility scan; use a stable non-null value only while the Vulkan device is live; preserve native WGL behavior on OpenGL; keep the Sodium ABI gate; fail startup rather than silently skip the patch if the expected handler or either WGL call changes.
+- Compatibility risks: The bytecode rewrite is intentionally tied to Sodium 0.8.11's generated handler and LWJGL 3.4.1 WGL descriptor. Other Sodium versions remain unsupported by the existing fail-closed gate until explicitly validated.
+- Implementation commit: `f63b46a8e1b43b5f42048a608d85c6ebf86e8dce`
+- Benchmark scenarios and repetitions: Pending target Windows machine. Compare identical world, camera, render distance, resolution, VSync/FPS cap, mod list, and RTSS state before/after. Capture render-thread CPU profile, average/p50/p95/p99 frame times, FPS, and RTSS log occurrence count over a fixed warm measurement interval. Confirm one initial scan followed by no repeated scans.
+- Before/after distributions: None yet. The uploaded log establishes the repeated-call baseline, not a controlled FPS measurement.
+- Regressions: None known; CI compilation and smoke validation pending.
+- Validation evidence: Unit test checks both WGL call-site rewrites and fail-fast behavior. Full Gradle build and Vulkan+Sodium client smoke test are running.
+- Rollback condition: Revert if OpenGL context-replacement detection changes, the Vulkan client fails to initialize, the sentinel does not eliminate per-frame scans, or target-hardware p95/p99 frame time regresses.
+- Decision and rationale: Keep pending CI and Windows runtime validation. This is a source-supported fix for an observed per-frame CPU workload; do not mark it performance-accepted until measured on target hardware.
+
 ### [VB-COMPAT-01] Negotiate Vulkan 1.2 compatibility and preserve OpenGL fallback
 
 - Status: Implemented on feature branch — CI compilation and automated validation pending; real-driver validation required
