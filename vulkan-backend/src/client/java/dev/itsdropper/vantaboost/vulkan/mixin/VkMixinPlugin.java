@@ -83,7 +83,7 @@ public final class VkMixinPlugin implements IMixinConfigPlugin {
             return;
         }
         if (SODIUM_RENDER_SYSTEM_MIXIN.equals(mixinClassName)) {
-            guardSodiumPreSwapBuffers(targetClass);
+            redirectSodiumWglContextReads(targetClass);
             return;
         }
         if (!SODIUM_SYNC_MIXIN.equals(mixinClassName)) {
@@ -255,40 +255,44 @@ public final class VkMixinPlugin implements IMixinConfigPlugin {
     }
 
     /**
-     * Sodium 0.8.11's RenderSystem preSwapBuffers callback assumes WGL always
-     * has a current context. On a Vulkan-only window WGL returns NULL forever,
-     * so Sodium repeats its post-launch checks and native module scan on every
-     * presented frame. Skip that OpenGL-only callback when our Vulkan device
-     * exists; leave Sodium's normal OpenGL context-replacement checks intact.
+     * Sodium 0.8.11 checks for a replaced WGL context from its preSwapBuffers
+     * callback. On Vulkan, WGL always reports NULL, so Sodium mistakes every
+     * frame for the first frame and repeats its post-launch checks and native
+     * module scan. Route both reads through VkBoot, which returns a stable
+     * non-null sentinel while the Vulkan device is active and delegates to WGL
+     * unchanged for OpenGL launches.
      */
-    static void guardSodiumPreSwapBuffers(ClassNode targetClass) {
-        int guarded = 0;
+    static void redirectSodiumWglContextReads(ClassNode targetClass) {
+        final String wglOwner = "org/lwjgl/opengl/WGL";
+        final String descriptor = "(Lorg/lwjgl/system/MemoryStack;)J";
+        int replacements = 0;
         for (MethodNode method : targetClass.methods) {
             if (!method.name.contains("preSwapBuffers")) {
                 continue;
             }
-            if ((method.access & Opcodes.ACC_STATIC) == 0 || !method.desc.endsWith(")V")) {
-                throw new IllegalStateException("Unexpected Sodium preSwapBuffers handler shape: "
-                        + method.name + method.desc);
+
+            for (AbstractInsnNode instruction = method.instructions.getFirst();
+                    instruction != null;) {
+                AbstractInsnNode next = instruction.getNext();
+                if (instruction instanceof MethodInsnNode call
+                        && call.getOpcode() == Opcodes.INVOKESTATIC
+                        && wglOwner.equals(call.owner)
+                        && "wglGetCurrentContext".equals(call.name)
+                        && descriptor.equals(call.desc)) {
+                    call.owner = VK_BOOT_OWNER;
+                    call.name = "wglGetCurrentContext";
+                    replacements++;
+                }
+                instruction = next;
             }
-
-            org.objectweb.asm.tree.LabelNode openGlPath = new org.objectweb.asm.tree.LabelNode();
-            org.objectweb.asm.tree.InsnList guard = new org.objectweb.asm.tree.InsnList();
-            guard.add(new MethodInsnNode(Opcodes.INVOKESTATIC, VK_BOOT_OWNER, "device",
-                    "()Ldev/itsdropper/vantaboost/vulkan/mc/VkGpuDevice;", false));
-            guard.add(new org.objectweb.asm.tree.JumpInsnNode(Opcodes.IFNULL, openGlPath));
-            guard.add(new InsnNode(Opcodes.RETURN));
-            guard.add(openGlPath);
-            method.instructions.insert(guard);
-            guarded++;
         }
 
-        if (guarded != 1) {
-            throw new IllegalStateException("Expected exactly one Sodium preSwapBuffers callback in "
-                    + targetClass.name + " but guarded " + guarded
-                    + ". Refusing to run the known per-frame WGL scan on Vulkan.");
+        if (replacements != 2) {
+            throw new IllegalStateException("Expected exactly two WGL context reads in Sodium's "
+                    + "preSwapBuffers callback but redirected " + replacements
+                    + ". Refusing to repeat OpenGL post-launch checks on Vulkan.");
         }
-        LOGGER.info("Disabled Sodium's OpenGL context-check callback while the Vulkan device is active.");
+        LOGGER.info("Made Sodium's WGL context check Vulkan-aware; OpenGL context tracking remains unchanged.");
     }
 
     private static MethodInsnNode compatibilityCall(String name, String descriptor) {
