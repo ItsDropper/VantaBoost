@@ -22,6 +22,9 @@ public final class VkMixinPlugin implements IMixinConfigPlugin {
     private static final Logger LOGGER = LoggerFactory.getLogger("vantaboost-vulkan");
     private static final String SODIUM_SYNC_MIXIN =
             "dev.itsdropper.vantaboost.vulkan.mixin.sodium.SodiumPostRenderMixin";
+    private static final String SODIUM_RENDER_SYSTEM_MIXIN =
+            "dev.itsdropper.vantaboost.vulkan.mixin.sodium.SodiumRenderSystemMixin";
+    private static final String VK_BOOT_OWNER = "dev/itsdropper/vantaboost/vulkan/VkBoot";
     private static final String SYNC_COMPAT_OWNER =
             "dev/itsdropper/vantaboost/vulkan/compat/SodiumSyncCompat";
     private static final String RENDER_DEVICE_MIXIN =
@@ -77,6 +80,10 @@ public final class VkMixinPlugin implements IMixinConfigPlugin {
         }
         if (CONFIG_MIXIN.equals(mixinClassName)) {
             redirectSodiumCapabilities(targetClass);
+            return;
+        }
+        if (SODIUM_RENDER_SYSTEM_MIXIN.equals(mixinClassName)) {
+            guardSodiumPreSwapBuffers(targetClass);
             return;
         }
         if (!SODIUM_SYNC_MIXIN.equals(mixinClassName)) {
@@ -245,6 +252,43 @@ public final class VkMixinPlugin implements IMixinConfigPlugin {
                     + ". Refusing to expose Sodium video settings to a Vulkan-only window.");
         }
         LOGGER.info("Redirected Sodium video-settings capability checks to VantaBoost's Vulkan-safe provider.");
+    }
+
+    /**
+     * Sodium 0.8.11's RenderSystem preSwapBuffers callback assumes WGL always
+     * has a current context. On a Vulkan-only window WGL returns NULL forever,
+     * so Sodium repeats its post-launch checks and native module scan on every
+     * presented frame. Skip that OpenGL-only callback when our Vulkan device
+     * exists; leave Sodium's normal OpenGL context-replacement checks intact.
+     */
+    static void guardSodiumPreSwapBuffers(ClassNode targetClass) {
+        int guarded = 0;
+        for (MethodNode method : targetClass.methods) {
+            if (!method.name.contains("preSwapBuffers")) {
+                continue;
+            }
+            if ((method.access & Opcodes.ACC_STATIC) == 0 || !method.desc.endsWith(")V")) {
+                throw new IllegalStateException("Unexpected Sodium preSwapBuffers handler shape: "
+                        + method.name + method.desc);
+            }
+
+            org.objectweb.asm.tree.LabelNode openGlPath = new org.objectweb.asm.tree.LabelNode();
+            org.objectweb.asm.tree.InsnList guard = new org.objectweb.asm.tree.InsnList();
+            guard.add(new MethodInsnNode(Opcodes.INVOKESTATIC, VK_BOOT_OWNER, "device",
+                    "()Ldev/itsdropper/vantaboost/vulkan/mc/VkGpuDevice;", false));
+            guard.add(new org.objectweb.asm.tree.JumpInsnNode(Opcodes.IFNULL, openGlPath));
+            guard.add(new InsnNode(Opcodes.RETURN));
+            guard.add(openGlPath);
+            method.instructions.insert(guard);
+            guarded++;
+        }
+
+        if (guarded != 1) {
+            throw new IllegalStateException("Expected exactly one Sodium preSwapBuffers callback in "
+                    + targetClass.name + " but guarded " + guarded
+                    + ". Refusing to run the known per-frame WGL scan on Vulkan.");
+        }
+        LOGGER.info("Disabled Sodium's OpenGL context-check callback while the Vulkan device is active.");
     }
 
     private static MethodInsnNode compatibilityCall(String name, String descriptor) {
