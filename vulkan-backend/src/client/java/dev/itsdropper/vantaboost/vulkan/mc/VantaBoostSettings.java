@@ -17,9 +17,10 @@ public final class VantaBoostSettings {
         return FabricLoader.getInstance().getConfigDir().resolve("vantaboost.properties");
     }
     private static final String GPU_MESH_PATH_PROPERTY = "gpuMeshPathQuadExpansion";
-    // The indexed renderer is the known-good path. Mesh shaders remain an explicit experiment
-    // until the prior VK_ERROR_DEVICE_LOST / missing-terrain regression is verified on hardware.
-    private static volatile boolean gpuMeshPath = false;
+    // Prefer the GPU-driven path on capable hardware. SodiumTerrain still checks every required
+    // feature, buffer address, vertex layout and dispatch limit, and falls back to indexed draws
+    // when the device or current terrain pass is incompatible. Users can persistently disable it.
+    private static volatile boolean gpuMeshPath = true;
 
     private VantaBoostSettings() {}
 
@@ -34,14 +35,15 @@ public final class VantaBoostSettings {
                 LoggerFactory.getLogger("vantaboost-vulkan").warn("Could not load VantaBoost settings", error);
             }
         }
-        // A new opt-in key prevents stale configurations from re-enabling the previous
-        // unverified mesh shader implementation. The quad-expanded path stays opt-in until
-        // its output and performance are verified on real hardware.
         gpuMeshPath = readGpuMeshPath(properties);
+        LoggerFactory.getLogger("vantaboost-vulkan").info(
+                "GPU-driven terrain path {} (config key: {})",
+                gpuMeshPath ? "enabled by default or user preference" : "disabled by user preference",
+                GPU_MESH_PATH_PROPERTY);
     }
 
     static boolean readGpuMeshPath(Properties properties) {
-        return Boolean.parseBoolean(properties.getProperty(GPU_MESH_PATH_PROPERTY, "false"));
+        return Boolean.parseBoolean(properties.getProperty(GPU_MESH_PATH_PROPERTY, "true"));
     }
 
     public static boolean gpuMeshPath() {
@@ -49,7 +51,7 @@ public final class VantaBoostSettings {
     }
 
     public static void setGpuMeshPath(boolean enabled) {
-        // Mesh shaders remain opt-in; an explicit user choice is applied immediately and persisted.
+        // An explicit user choice is applied immediately and persisted.
         Properties properties = new Properties();
         gpuMeshPath = enabled;
         properties.setProperty(GPU_MESH_PATH_PROPERTY, Boolean.toString(enabled));
