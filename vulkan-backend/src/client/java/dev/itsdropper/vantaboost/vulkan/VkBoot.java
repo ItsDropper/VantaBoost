@@ -15,6 +15,7 @@ public final class VkBoot {
     private static final Logger LOGGER = LoggerFactory.getLogger("vantaboost-vulkan");
     private static Boolean active;
     private static VkGpuDevice device;
+    private static boolean vsync;
 
     private VkBoot() {}
 
@@ -47,13 +48,18 @@ public final class VkBoot {
     public static VkGpuDevice createDevice(long window, ShaderSource shaderSources) {
         Path cache = FabricLoader.getInstance().getGameDir().resolve(".vantaboost").resolve("cache");
         try {
-            device = new VkGpuDevice(window, shaderSources, true, cache);
+            device = new VkGpuDevice(window, shaderSources, vsync, cache);
             LOGGER.info("VantaBoost Vulkan renderer initialized: {}", device.getImplementationInformation());
             return device;
         } catch (Throwable error) {
             LOGGER.error("Vulkan device initialization failed after the no-API window was created. OpenGL fallback is no longer possible in this process.", error);
             throw new IllegalStateException("VantaBoost Vulkan initialization failed; remove -Dvantaboost.vulkan=true to launch with OpenGL", error);
         }
+    }
+
+    /** Minecraft may set VSync before or after the Vulkan device is created. */
+    public static void setVsync(boolean enabled) {
+        vsync = enabled;
     }
 
     public static void closed() {
