@@ -17,6 +17,25 @@ public abstract class ClientSmokeTestMixin {
     @Unique
     private boolean vantaboost$smokeChecked;
 
+    @Unique
+    private int vantaboost$completedRunTicks;
+
+    @Inject(method = "runTick", at = @At("HEAD"))
+    private void vantaboost$verifyPreviousRunTickCompleted(boolean tick, CallbackInfo ci) {
+        if (!Boolean.getBoolean("vantaboost.ciSmoke")
+                || !Boolean.getBoolean("vantaboost.vulkan")) {
+            return;
+        }
+
+        // Reaching the next runTick HEAD proves the previous RETURN callbacks
+        // completed, including Sodium's post-render synchronization callback.
+        if (++vantaboost$completedRunTicks >= 2) {
+            System.out.println("VantaBoost Sodium/Vulkan runTick smoke test passed after "
+                    + vantaboost$completedRunTicks + " completed frames");
+            Runtime.getRuntime().halt(0);
+        }
+    }
+
     @Inject(method = "tick()V", at = @At("TAIL"))
     private void vantaboost$runClientMixinSmokeTest(CallbackInfo ci) {
         if (vantaboost$smokeChecked) {
@@ -91,9 +110,6 @@ public abstract class ClientSmokeTestMixin {
         }
 
         System.out.println("VantaBoost mixin smoke test passed");
-        // CI-only: the headless runner's software Vulkan driver can crash in native
-        // teardown after a successful run, so leave without running it.
-        Runtime.getRuntime().halt(0);
     }
 
     @Unique
