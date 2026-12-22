@@ -31,7 +31,7 @@ public abstract class ClientSmokeTestMixin {
         // completed, including Sodium's post-render synchronization callback.
         if (++vantaboost$completedRunTicks >= 2) {
             System.out.println("VantaBoost Sodium/Vulkan runTick smoke test passed after "
-                    + vantaboost$completedRunTicks + " completed frames");
+                    + (vantaboost$completedRunTicks - 1) + " completed runTick return");
             Runtime.getRuntime().halt(0);
         }
     }
