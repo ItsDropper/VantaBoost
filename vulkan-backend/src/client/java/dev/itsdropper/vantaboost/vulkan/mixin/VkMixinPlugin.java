@@ -5,6 +5,7 @@ import java.util.Set;
 
 import net.fabricmc.loader.api.FabricLoader;
 
+import org.objectweb.asm.Opcodes;
 import org.objectweb.asm.tree.AbstractInsnNode;
 import org.objectweb.asm.tree.ClassNode;
 import org.objectweb.asm.tree.MethodInsnNode;
@@ -19,6 +20,8 @@ public final class VkMixinPlugin implements IMixinConfigPlugin {
     private static final Logger LOGGER = LoggerFactory.getLogger("vantaboost-vulkan");
     private static final String SODIUM_SYNC_MIXIN =
             "dev.itsdropper.vantaboost.vulkan.mixin.sodium.SodiumPostRenderMixin";
+    private static final String SYNC_COMPAT_OWNER =
+            "dev/itsdropper/vantaboost/vulkan/mixin/sodium/SodiumSyncCompat";
     private boolean enabled;
 
     @Override public void onLoad(String mixinPackage) {
@@ -43,11 +46,10 @@ public final class VkMixinPlugin implements IMixinConfigPlugin {
     }
 
     /**
-     * Sodium injects its GL fence callbacks into runTick as calls to generated
-     * handler methods. The VantaBoost marker mixin has priority 2000, so its
-     * postApply runs after Sodium's default-priority MinecraftMixin has merged.
-     * Remove only those two generated calls, preserving every other runTick
-     * callback and Sodium's unrelated Minecraft optimizations.
+     * Sodium injects preRender/postRender handlers into Minecraft. Its generated
+     * handler names cannot be targeted reliably during another mixin's prepare
+     * phase. This priority-2000 marker runs after Sodium's default-priority
+     * MinecraftMixin, so postApply can rewrite the GL sync calls in those handlers.
      */
     @Override
     public void postApply(String targetClassName, ClassNode targetClass, String mixinClassName, IMixinInfo mixinInfo) {
@@ -55,10 +57,13 @@ public final class VkMixinPlugin implements IMixinConfigPlugin {
             return;
         }
 
-        int preRenderCalls = 0;
-        int postRenderCalls = 0;
+        int fenceCalls = 0;
+        int clientWaitCalls = 0;
+        int deleteCalls = 0;
         for (MethodNode method : targetClass.methods) {
-            if (!"runTick".equals(method.name)) {
+            boolean preRender = method.name.contains("$sodium$preRender");
+            boolean postRender = method.name.contains("$sodium$postRender");
+            if (!preRender && !postRender) {
                 continue;
             }
 
@@ -66,28 +71,37 @@ public final class VkMixinPlugin implements IMixinConfigPlugin {
                     instruction != null;) {
                 AbstractInsnNode next = instruction.getNext();
                 if (instruction instanceof MethodInsnNode call
-                        && targetClass.name.equals(call.owner)) {
-                    if (call.name.contains("$sodium$preRender")) {
-                        method.instructions.remove(call);
-                        preRenderCalls++;
-                    } else if (call.name.contains("$sodium$postRender")) {
-                        method.instructions.remove(call);
-                        postRenderCalls++;
+                        && call.getOpcode() == Opcodes.INVOKESTATIC
+                        && "org/lwjgl/opengl/GL32C".equals(call.owner)) {
+                    if (postRender && "glFenceSync".equals(call.name) && "(JI)J".equals(call.desc)) {
+                        method.instructions.set(call, compatibilityCall("glFenceSync", call.desc));
+                        fenceCalls++;
+                    } else if (preRender && "glClientWaitSync".equals(call.name)
+                            && "(JIJ)I".equals(call.desc)) {
+                        method.instructions.set(call, compatibilityCall("glClientWaitSync", call.desc));
+                        clientWaitCalls++;
+                    } else if (preRender && "glDeleteSync".equals(call.name) && "(J)V".equals(call.desc)) {
+                        method.instructions.set(call, compatibilityCall("glDeleteSync", call.desc));
+                        deleteCalls++;
                     }
                 }
                 instruction = next;
             }
         }
 
-        if (preRenderCalls != 1 || postRenderCalls != 1) {
-            throw new IllegalStateException("Expected to remove exactly one Sodium GL sync callback "
-                    + "from Minecraft.runTick, but found preRender=" + preRenderCalls
-                    + ", postRender=" + postRenderCalls
-                    + ". Refusing to start Vulkan with an unpatched Sodium mixin.");
+        if (fenceCalls != 1 || clientWaitCalls != 1 || deleteCalls != 1) {
+            throw new IllegalStateException("Expected to bridge Sodium 0.8.11's three GL sync calls, "
+                    + "but found glFenceSync=" + fenceCalls + ", glClientWaitSync=" + clientWaitCalls
+                    + ", glDeleteSync=" + deleteCalls
+                    + ". Refusing to start with unbridged Sodium synchronization.");
         }
 
-        LOGGER.info("Disabled Sodium's two OpenGL-only runTick fence callbacks for Vulkan; "
-                + "all other Sodium hooks remain active and Vulkan uses its timeline semaphore for submission lifetime.");
+        LOGGER.info("Bridged Sodium's GL fence calls: OpenGL launches retain native GL sync; "
+                + "Vulkan launches use no-op fence tokens backed by VkStream's timeline semaphore.");
+    }
+
+    private static MethodInsnNode compatibilityCall(String name, String descriptor) {
+        return new MethodInsnNode(Opcodes.INVOKESTATIC, SYNC_COMPAT_OWNER, name, descriptor, false);
     }
 
     @Override public String getRefMapperConfig() { return null; }
