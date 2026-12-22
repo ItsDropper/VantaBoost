@@ -6,7 +6,7 @@ import net.fabricmc.loader.api.FabricLoader;
 import com.mojang.blaze3d.shaders.ShaderSource;
 import org.lwjgl.glfw.GLFWVulkan;
 import org.lwjgl.opengl.WGL;
-import org.lwjgl.system.MemoryStack;
+import java.nio.IntBuffer;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -66,8 +66,8 @@ public final class VkBoot {
      * forever makes Sodium repeat its post-launch checks every frame. Use a
      * stable sentinel for Vulkan so Sodium performs that check only once.
      */
-    public static long wglGetCurrentContext(MemoryStack stack) {
-        return device != null ? VULKAN_WGL_CONTEXT_SENTINEL : WGL.wglGetCurrentContext(stack);
+    public static long wglGetCurrentContext(IntBuffer errorCode) {
+        return device != null ? VULKAN_WGL_CONTEXT_SENTINEL : WGL.wglGetCurrentContext(errorCode);
     }
 
     /** Minecraft may set VSync before or after the Vulkan device is created. */
