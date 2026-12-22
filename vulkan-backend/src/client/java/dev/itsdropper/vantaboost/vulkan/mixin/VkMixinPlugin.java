@@ -264,7 +264,7 @@ public final class VkMixinPlugin implements IMixinConfigPlugin {
      */
     static void redirectSodiumWglContextReads(ClassNode targetClass) {
         final String wglOwner = "org/lwjgl/opengl/WGL";
-        final String descriptor = "(Lorg/lwjgl/system/MemoryStack;)J";
+        final String descriptor = "(Ljava/nio/IntBuffer;)J";
         int replacements = 0;
         for (MethodNode method : targetClass.methods) {
             if (!method.name.contains("preSwapBuffers")) {
