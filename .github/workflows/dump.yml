@@ -36,6 +36,6 @@ jobs:
           echo "--- terrain"; method $LR " prepareChunkRenders(Indirect)?[(]"
           for c in $(unzip -l $JAR | awk '{print $4}' | grep -E "chunk/ChunkSectionsToRender\\\$[A-Za-z]*\.class" | grep -v Fog | sed 's/\.class//; s#/#.#g'); do echo "--- $c"; method $c " render[(]"; done
           echo "--- RenderSystem"; method $(find_c RenderSystem) " isMultidrawIndirectAvailable[(]"
-          FP=$(unzip -l $JAR | awk '{print $4}' | grep -E "(blaze3d|renderpearl)/.*/(RenderPass|ValidationRenderPass)\.class" | grep -v vulkan | sed 's/\.class//; s#/#.#g')
-          for c in $FP; do echo "--- wrapper $c"; method $c " (setPipeline|setVertexBuffer|setIndexBuffer|setUniform)[(]"; done
+          FP=$(unzip -l $JAR | awk '{print $4}' | grep -E "(FrontendRenderPass|systems/RenderPass)\.class" | sed 's/\.class//; s#/#.#g')
+          for c in $FP; do echo "--- wrapper $c"; method $c " (setPipeline|setVertexBuffer|setIndexBuffer|setUniform|drawIndexed|applyUniforms|validateDraw|drawMultipleIndexed)[(]"; done
           echo "=====D-END====="
