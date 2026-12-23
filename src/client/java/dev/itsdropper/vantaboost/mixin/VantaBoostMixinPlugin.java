@@ -82,6 +82,9 @@ public final class VantaBoostMixinPlugin implements IMixinConfigPlugin {
         if (CLIENT_LEVEL_OCCLUSION_MIXIN.equals(mixinClassName)) {
             return entityOcclusionEnabled || blockEntityOcclusionEnabled;
         }
+        if (mixinClassName.endsWith(".VulkanRenderPassStateCacheMixin")) {
+            return !Boolean.getBoolean("vantaboost.disableVulkanStateCache");
+        }
         return true;
     }
 
