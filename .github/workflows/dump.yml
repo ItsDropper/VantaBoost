@@ -1,0 +1,30 @@
+name: dump
+on:
+  push:
+    branches: [dump-vk]
+jobs:
+  dump:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: "25" }
+      - uses: gradle/actions/setup-gradle@v4
+        with: { gradle-version: "9.8.0" }
+      - run: gradle --no-daemon compileClientJava
+      - run: |
+          set +e
+          J=$(find ~/.gradle ~/.m2 .gradle -name '*.jar' 2>/dev/null | grep -E "minecraft.*(client|merged)" | grep -v sources | head -20)
+          for j in $J; do unzip -l $j | grep -q renderpearl/backend/vulkan && unzip -l $j | grep -q net/minecraft/client/renderer && { JAR=$j; break; }; done
+          [ -z "$JAR" ] && JAR=$(echo $J | tr ' ' ':')
+          echo "JAR=$JAR"
+          echo "=====D-BEGIN====="
+          unzip -l $JAR | awk '{print $4}' | grep -E "renderpearl/backend/vulkan/|client/renderer/chunk/[A-Za-z]*(Draw|Section|Terrain)|client/renderer/(LevelRenderer|SectionOcclusion)" | grep -v '\$' | sed 's#.*/##; s/.class//' | tr '\n' ' '; echo
+          P=com.mojang.renderpearl.backend.vulkan
+          for c in VulkanRenderPass VulkanCommandEncoder VulkanDevice VulkanGpuSurface VulkanRenderPipeline; do
+            echo "--- $c"; javap -p -c -classpath $JAR $P.$c > /tmp/$c.txt; grep -E "^  [a-zA-Z].*\(.*\);$|invoke.*org/lwjgl/vulkan.*\.vk[A-Za-z0-9]+|invoke.*vma[A-Z]|PRESENT_MODE|invokevirtual.*(getfield)?vkCmd" /tmp/$c.txt | sed 's/^ *[0-9]*: invoke[a-z]* *#[0-9]*[, 0-9]*\/\/ *[A-Za-z]* */      /' | awk '!(/^      / && seen[$0]++ > 2)' | cut -c1-170 | head -90
+          done
+          echo "--- LevelRenderer"; javap -p -c -classpath $JAR net.minecraft.client.renderer.LevelRenderer | grep -E "^  [a-zA-Z].*(Chunk|chunk|Section|section|Terrain).*\);$|drawMultiple|multiDraw|drawIndexed|Indirect|RenderPass\.|SectionMesh|ChunkSectionsToRender" | sed 's/^ *[0-9]*: /    /' | cut -c1-200 | head -60
+          echo "--- RenderPass api"; javap -classpath $JAR com.mojang.renderpearl.api.commands.RenderPass | grep -E "draw|Draw"
+          echo "--- ChunkSectionsToRender"; javap -p -c -classpath $JAR net.minecraft.client.renderer.chunk.ChunkSectionsToRender | grep -E "^  [a-zA-Z].*\);$|invoke.*(draw|setPipeline|setUniform|setVertexBuffer|setIndexBuffer)" | sed 's/^ *[0-9]*: /    /' | cut -c1-200
+          echo "=====D-END====="
