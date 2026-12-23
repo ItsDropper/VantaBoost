@@ -4,9 +4,14 @@ on:
     branches: [dump-vk]
 jobs:
   dump:
+    strategy:
+      fail-fast: false
+      matrix:
+        v: ["26.2", "26.3", "26.4"]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with: { ref: "mc-${{ matrix.v }}" }
       - uses: actions/setup-java@v4
         with: { distribution: temurin, java-version: "25" }
       - uses: gradle/actions/setup-gradle@v4
@@ -14,17 +19,23 @@ jobs:
       - run: gradle --no-daemon compileClientJava
       - run: |
           set +e
-          J=$(find ~/.gradle ~/.m2 .gradle -name '*.jar' 2>/dev/null | grep -E "minecraft.*(client|merged)" | grep -v sources | head -20)
-          for j in $J; do unzip -l $j | grep -q renderpearl/backend/vulkan && unzip -l $j | grep -q net/minecraft/client/renderer && { JAR=$j; break; }; done
-          [ -z "$JAR" ] && JAR=$(echo $J | tr ' ' ':')
-          echo "JAR=$JAR"
-          echo "=====D-BEGIN====="
-          unzip -l $JAR | awk '{print $4}' | grep -E "renderpearl/backend/vulkan/|client/renderer/chunk/[A-Za-z]*(Draw|Section|Terrain)|client/renderer/(LevelRenderer|SectionOcclusion)" | grep -v '\$' | sed 's#.*/##; s/.class//' | tr '\n' ' '; echo
-          P=com.mojang.renderpearl.backend.vulkan
-          for c in VulkanRenderPass VulkanCommandEncoder VulkanDevice VulkanGpuSurface VulkanRenderPipeline; do
-            echo "--- $c"; javap -p -c -classpath $JAR $P.$c > /tmp/$c.txt; grep -E "^  [a-zA-Z].*\(.*\);$|invoke.*org/lwjgl/vulkan.*\.vk[A-Za-z0-9]+|invoke.*vma[A-Z]|PRESENT_MODE|invokevirtual.*(getfield)?vkCmd" /tmp/$c.txt | sed 's/^ *[0-9]*: invoke[a-z]* *#[0-9]*[, 0-9]*\/\/ *[A-Za-z]* */      /' | awk '!(/^      / && seen[$0]++ > 2)' | cut -c1-170 | head -90
+          for j in $(find ~/.gradle ~/.m2 .gradle -name '*.jar' 2>/dev/null | grep -iE "minecraft" | grep -v sources); do
+            unzip -l $j | grep -qE "net/minecraft/client/renderer/LevelRenderer.class" && unzip -l $j | grep -q "VulkanRenderPass.class" && { JAR=$j; break; }
           done
-          echo "--- LevelRenderer"; javap -p -c -classpath $JAR net.minecraft.client.renderer.LevelRenderer | grep -E "^  [a-zA-Z].*(Chunk|chunk|Section|section|Terrain).*\);$|drawMultiple|multiDraw|drawIndexed|Indirect|RenderPass\.|SectionMesh|ChunkSectionsToRender" | sed 's/^ *[0-9]*: /    /' | cut -c1-200 | head -60
-          echo "--- RenderPass api"; javap -classpath $JAR com.mojang.renderpearl.api.commands.RenderPass | grep -E "draw|Draw"
-          echo "--- ChunkSectionsToRender"; javap -p -c -classpath $JAR net.minecraft.client.renderer.chunk.ChunkSectionsToRender | grep -E "^  [a-zA-Z].*\);$|invoke.*(draw|setPipeline|setUniform|setVertexBuffer|setIndexBuffer)" | sed 's/^ *[0-9]*: /    /' | cut -c1-200
+          echo "JAR=$JAR"
+          find_c() { unzip -l $JAR | awk '{print $4}' | grep -E "/$1\.class$" | head -1 | sed 's/\.class//; s#/#.#g'; }
+          clean() { sed -E 's/^ *[0-9]+: /  /; s/#[0-9]+(, +[0-9]+)? +\/\/ +/ /; s/com\/mojang\/(renderpearl|blaze3d)\///g; s/com\.mojang\.(renderpearl|blaze3d)\.//g; s/org\/lwjgl\/vulkan\///g; s/Method |InterfaceMethod |Field |class //g' | grep -vE "^  (dup|aload|iload|lload|fload|dload|astore|istore|lstore|iconst|ldc|bipush|sipush|return|areturn|ireturn|pop|nop)" ; }
+          method() { javap -p -c -classpath $JAR $1 | awk -v re="$2" '/^  [^ ].*\(.*\)/{p = ($0 ~ re)} /^$/{p=0} p' | clean; }
+          echo "=====D-BEGIN====="
+          unzip -l $JAR | awk '{print $4}' | grep -E "(blaze3d|renderpearl)/.*(RenderPass|CommandEncoder)[A-Za-z]*\.class|chunk/ChunkSectionsToRender[$A-Za-z]*\.class" | tr '\n' ' '; echo
+          RP=$(find_c VulkanRenderPass); CE=$(find_c VulkanCommandEncoder); LR=net.minecraft.client.renderer.LevelRenderer
+          echo "--- RP fields"; javap -p -classpath $JAR $RP | clean
+          echo "--- RP"; method $RP " (setPipeline|setUniform|pushDescriptors|drawIndexed|multiDrawIndexed|drawIndexedIndirect|setVertexBuffer|setIndexBuffer|enableScissor|setViewport)\\("
+          echo "--- CE"; method $CE " (createRenderPass|submitRenderPass|memoryBarrier|writeToBuffer|copyToBuffer|submit)\\("
+          echo "--- CE barrier callers"; javap -p -c -classpath $JAR $CE | grep -E "^  [^ ].*\(|memoryBarrier:" | grep -B1 memoryBarrier: | grep -E "^  [a-z]" 
+          echo "--- terrain"; method $LR " prepareChunkRenders(Indirect)?\\("
+          for c in $(unzip -l $JAR | awk '{print $4}' | grep -E "chunk/ChunkSectionsToRender\\\$[A-Za-z]*\.class" | grep -v Fog | sed 's/\.class//; s#/#.#g'); do echo "--- $c"; method $c " render\\("; done
+          echo "--- RenderSystem"; method $(find_c RenderSystem) " isMultidrawIndirectAvailable\\("
+          FP=$(unzip -l $JAR | awk '{print $4}' | grep -E "(blaze3d|renderpearl)/.*/(RenderPass|ValidationRenderPass)\.class" | grep -v vulkan | sed 's/\.class//; s#/#.#g')
+          for c in $FP; do echo "--- wrapper $c"; method $c " (setPipeline|setVertexBuffer|setIndexBuffer|setUniform)\\("; done
           echo "=====D-END====="
