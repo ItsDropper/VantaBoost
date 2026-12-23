@@ -983,3 +983,16 @@ A genuine in-tree Vulkan backend is not a small mixin optimization. It requires 
 - Not claimed: any FPS gain. The buffer-view change may have no measurable effect if few passes repeat a view.
 - Validation plan: compare pipeline compile time and CPU frame time for cold vs warm cache and with/without the view mixin on a real GPU; run with Vulkan validation layers.
 - Rollback condition: any validation error, visual difference, or no measurable benefit.
+
+### [VB-26-VK-02] Skip redundant render-pass binds on vanilla Vulkan
+
+- Status: Implemented, unmeasured. CI compiles it and runs the client smoke launches.
+- Target Minecraft version: 26.2 to 26.4 vanilla Vulkan backend
+- Subsystem: `VulkanRenderPass` state binding
+- Evidence (static bytecode read, not a measurement): setting a uniform to its current value still marks descriptors dirty, so the next draw writes and binds them again; vertex and index buffers are re-bound when unchanged (26.3+ also re-binds an unchanged pipeline). Terrain already uses indirect draws where available, so this mainly concerns GUI, entity and other per-draw paths.
+- Mechanism: `VulkanRenderPassStateCacheMixin`; disable with `-Dvantaboost.disableVulkanStateCache=true`.
+- Hypothesis: fewer descriptor and bind commands lower render-thread time in scenes with many repeated draws.
+- Not claimed: any FPS gain. How often vanilla repeats a bind has not been counted.
+- Validation plan: A/B frame times with the disable flag on a real GPU, with Vulkan validation layers.
+- Rollback condition: validation error, visual difference, or no measurable benefit.
+- Not ported from the custom backend: render-pass merging and narrower barriers (needs validation-layer testing), Hi-Z occlusion (depends on the custom mesh path).

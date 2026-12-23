@@ -15,6 +15,7 @@
     "VulkanRenderPipelineCacheMixin",
     "VulkanDevicePipelineCacheMixin",
     "VulkanRenderPassBufferViewMixin",
+    "VulkanRenderPassStateCacheMixin",
     "ParticleEngineDiagnosticsMixin",
     "QuadParticleGroupDiagnosticsMixin",
     "MinecraftFrameCaptureMixin",
