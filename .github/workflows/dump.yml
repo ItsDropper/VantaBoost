@@ -30,12 +30,12 @@ jobs:
           unzip -l $JAR | awk '{print $4}' | grep -E "(blaze3d|renderpearl)/.*(RenderPass|CommandEncoder)[A-Za-z]*\.class|chunk/ChunkSectionsToRender[$A-Za-z]*\.class" | tr '\n' ' '; echo
           RP=$(find_c VulkanRenderPass); CE=$(find_c VulkanCommandEncoder); LR=net.minecraft.client.renderer.LevelRenderer
           echo "--- RP fields"; javap -p -classpath $JAR $RP | clean
-          echo "--- RP"; method $RP " (setPipeline|setUniform|pushDescriptors|drawIndexed|multiDrawIndexed|drawIndexedIndirect|setVertexBuffer|setIndexBuffer|enableScissor|setViewport)\\("
-          echo "--- CE"; method $CE " (createRenderPass|submitRenderPass|memoryBarrier|writeToBuffer|copyToBuffer|submit)\\("
+          echo "--- RP"; method $RP " (setPipeline|setUniform|pushDescriptors|drawIndexed|multiDrawIndexed|drawIndexedIndirect|setVertexBuffer|setIndexBuffer|enableScissor|setViewport)[(]"
+          echo "--- CE"; method $CE " (createRenderPass|submitRenderPass|memoryBarrier|writeToBuffer|copyToBuffer|submit)[(]"
           echo "--- CE barrier callers"; javap -p -c -classpath $JAR $CE | grep -E "^  [^ ].*\(|memoryBarrier:" | grep -B1 memoryBarrier: | grep -E "^  [a-z]" 
-          echo "--- terrain"; method $LR " prepareChunkRenders(Indirect)?\\("
-          for c in $(unzip -l $JAR | awk '{print $4}' | grep -E "chunk/ChunkSectionsToRender\\\$[A-Za-z]*\.class" | grep -v Fog | sed 's/\.class//; s#/#.#g'); do echo "--- $c"; method $c " render\\("; done
-          echo "--- RenderSystem"; method $(find_c RenderSystem) " isMultidrawIndirectAvailable\\("
+          echo "--- terrain"; method $LR " prepareChunkRenders(Indirect)?[(]"
+          for c in $(unzip -l $JAR | awk '{print $4}' | grep -E "chunk/ChunkSectionsToRender\\\$[A-Za-z]*\.class" | grep -v Fog | sed 's/\.class//; s#/#.#g'); do echo "--- $c"; method $c " render[(]"; done
+          echo "--- RenderSystem"; method $(find_c RenderSystem) " isMultidrawIndirectAvailable[(]"
           FP=$(unzip -l $JAR | awk '{print $4}' | grep -E "(blaze3d|renderpearl)/.*/(RenderPass|ValidationRenderPass)\.class" | grep -v vulkan | sed 's/\.class//; s#/#.#g')
-          for c in $FP; do echo "--- wrapper $c"; method $c " (setPipeline|setVertexBuffer|setIndexBuffer|setUniform)\\("; done
+          for c in $FP; do echo "--- wrapper $c"; method $c " (setPipeline|setVertexBuffer|setIndexBuffer|setUniform)[(]"; done
           echo "=====D-END====="
