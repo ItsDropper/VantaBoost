@@ -1,0 +1,53 @@
+name: Build one version
+
+# Reusable: builds the jar of one Minecraft version branch.
+on:
+  workflow_call:
+    inputs:
+      ref:
+        description: Branch, tag or commit to build
+        required: true
+        type: string
+      java:
+        required: true
+        type: string
+      gradle:
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  jar:
+    name: ${{ inputs.ref }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.ref }}
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: ${{ inputs.java }}
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: ${{ inputs.gradle }}
+      - run: gradle --no-daemon clean build
+      - name: Name the jar after its Minecraft version
+        run: |
+          mod=$(sed -n 's/^mod_version=//p' gradle.properties)
+          minecraft=$(sed -n 's/^minecraft_version=//p' gradle.properties)
+          jars=$(find build/libs -maxdepth 1 -name '*.jar' ! -name '*-sources.jar' ! -name '*-dev.jar')
+          if [ "$(echo "$jars" | grep -c .)" -ne 1 ]; then
+            echo "Expected one jar, found: $jars"
+            exit 1
+          fi
+          mkdir -p release
+          cp "$jars" "release/vantaboost-$mod+mc$minecraft.jar"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-jar-${{ inputs.ref }}
+          path: release/*.jar
+          if-no-files-found: error
