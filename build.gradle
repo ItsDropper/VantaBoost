@@ -190,6 +190,7 @@ tasks.matching { it.name == "runClient" }.configureEach {
     if (providers.gradleProperty("vantaboostCiSmokeDisabled").isPresent()) {
         useXvfb.set(true)
         jvmArgs "-Dvantaboost.ciSmoke=true", "-Dvantaboost.disableEntityOcclusion=true",
-                "-Dvantaboost.disableBlockEntityOcclusion=true"
+                "-Dvantaboost.disableBlockEntityOcclusion=true",
+                "-Dvantaboost.disableParticleCulling=true"
     }
 }

@@ -86,6 +86,8 @@ public abstract class ClientSmokeTestMixin {
             assertHandler(quadParticleGroup, "vantaboost$beginQuadParticleExtraction", particleProfilerEnabled);
             assertHandler(quadParticleGroup, "vantaboost$endQuadParticleExtraction", particleProfilerEnabled);
             assertHandler(quadParticleGroup, "vantaboost$recordParticleFrustumResult", particleProfilerEnabled);
+            assertHandler(quadParticleGroup, "vantaboost$cullHiddenParticle",
+                    !Boolean.getBoolean("vantaboost.disableParticleCulling"));
         } catch (ClassNotFoundException exception) {
             throw new IllegalStateException("Could not load VantaBoost mixin smoke-test targets", exception);
         }
