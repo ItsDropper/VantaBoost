@@ -993,3 +993,14 @@ A genuine in-tree Vulkan backend is not a small mixin optimization. It requires 
 - Validation: Unit tests assert the 12-byte record and task shader's per-group time source; Gradle CI pending. No RTX 3060 benchmark or in-game fade validation claimed yet.
 - Expected impact: Fewer task/mesh dispatch flushes when many regions are visible. Actual FPS gain remains unmeasured.
 
+
+## Sodium-aware particle section culling (unmeasured)
+
+- Hypothesis: with many particles behind terrain, skipping them before quad extraction lowers
+  `ParticleEngine.extract` time and particle vertex work. With no hidden particles the cost is one
+  section comparison per visible particle.
+- Visibility: Sodium's `SodiumWorldRenderer.isBoxVisible` over every section within one block of the
+  particle, so quads reaching into a visible section are kept. Vanilla's frustum test still runs first.
+- Fails open without Sodium or if the call changes. Disable with `-Dvantaboost.disableParticleCulling=true`.
+- Not yet verified: in-game appearance, and any frame-time gain. Compare with
+  `-Dvantaboost.profileParticleExtraction=true` in a particle-heavy scene with hidden sources.
