@@ -1,6 +1,7 @@
 package dev.itsdropper.vantaboost.mixin;
 
 import dev.itsdropper.vantaboost.optimization.occlusion.OcclusionFeaturePolicy;
+import net.fabricmc.loader.api.FabricLoader;
 
 import org.objectweb.asm.tree.ClassNode;
 import org.spongepowered.asm.mixin.extensibility.IMixinConfigPlugin;
@@ -28,6 +29,10 @@ public final class VantaBoostMixinPlugin implements IMixinConfigPlugin {
             "dev.itsdropper.vantaboost.mixin.ParticleEngineDiagnosticsMixin";
     private static final String QUAD_PARTICLE_GROUP_MIXIN =
             "dev.itsdropper.vantaboost.mixin.QuadParticleGroupDiagnosticsMixin";
+    private static final String PARTICLE_CULLING_MIXIN =
+            "dev.itsdropper.vantaboost.mixin.QuadParticleGroupCullingMixin";
+    private static final String DISABLE_PARTICLE_CULLING_PROPERTY =
+            "vantaboost.disableParticleCulling";
     private static final String ENTITY_OCCLUSION_PROPERTY =
             "vantaboost.enableEntityOcclusion";
     private static final String BLOCK_ENTITY_OCCLUSION_PROPERTY =
@@ -72,6 +77,12 @@ public final class VantaBoostMixinPlugin implements IMixinConfigPlugin {
         if (PARTICLE_ENGINE_MIXIN.equals(mixinClassName)
                 || QUAD_PARTICLE_GROUP_MIXIN.equals(mixinClassName)) {
             return Boolean.getBoolean(PARTICLE_PROFILER_PROPERTY);
+        }
+        if (PARTICLE_CULLING_MIXIN.equals(mixinClassName)) {
+            // It reuses Sodium's visibility. The CI smoke run applies it anyway to check the injection.
+            return !Boolean.getBoolean(DISABLE_PARTICLE_CULLING_PROPERTY)
+                    && (Boolean.getBoolean(CI_SMOKE_PROPERTY)
+                    || FabricLoader.getInstance().isModLoaded("sodium"));
         }
         if (ENTITY_OCCLUSION_MIXINS.contains(mixinClassName)) {
             return entityOcclusionEnabled;
