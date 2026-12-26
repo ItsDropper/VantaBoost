@@ -18,6 +18,7 @@
     "VulkanRenderPassStateCacheMixin",
     "ParticleEngineDiagnosticsMixin",
     "QuadParticleGroupDiagnosticsMixin",
+    "QuadParticleGroupCullingMixin",
     "MinecraftFrameCaptureMixin",
     "KeyboardHandlerFrameCaptureMixin",
     "ClientSmokeTestMixin"
