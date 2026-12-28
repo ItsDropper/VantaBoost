@@ -45,6 +45,30 @@ loom {
 }
 
 
+// CPU profile of a busy scene: gradle runClientGameTest -PvantaboostProfile (see .github/workflows/profile.yml).
+// Nothing here is part of a normal build.
+if (providers.gradleProperty("vantaboostProfile").isPresent()) {
+    fabricApi {
+        configureTests {
+            createSourceSet = true
+            modId = "vantaboost-profile"
+            enableGameTests = false
+            enableClientGameTests = true
+            eula = false
+        }
+    }
+    repositories { maven { url = "https://api.modrinth.com/maven" } }
+    dependencies {
+        modImplementation "net.fabricmc.fabric-api:fabric-api:0.141.4+1.21.11"
+        modRuntimeOnly "maven.modrinth:AANobbMI:NFkjnzWE" // Sodium 0.8.12, as players run it
+    }
+    tasks.matching { it.name == "runClientGameTest" }.configureEach {
+        jvmArgs "-XX:FlightRecorderOptions=stackdepth=256"
+        // Variants to compare, e.g. -PvantaboostProfileArgs="-Dvantaboost.disableEntityOcclusion=true"
+        providers.gradleProperty("vantaboostProfileArgs").map { it.tokenize() }.getOrElse([]).each { jvmArgs it }
+    }
+}
+
 // Build the backend as its own remapped Fabric mod, then make it available in
 // both the development run directory and the distributable VantaBoost jar.
 def vulkanBackendJar = project(":vulkan-backend").tasks.named("remapJar")

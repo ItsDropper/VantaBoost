@@ -17,7 +17,8 @@
     "QuadParticleGroupCullingMixin",
     "MinecraftFrameCaptureMixin",
     "KeyboardHandlerFrameCaptureMixin",
-    "ClientSmokeTestMixin"
+    "ClientSmokeTestMixin",
+    "SodiumItemMeshMixin"
   ],
   "injectors": {
     "defaultRequire": 1
