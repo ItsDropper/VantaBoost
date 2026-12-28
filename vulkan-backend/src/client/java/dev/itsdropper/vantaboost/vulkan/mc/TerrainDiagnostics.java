@@ -1,5 +1,6 @@
 package dev.itsdropper.vantaboost.vulkan.mc;
 
+import java.util.IdentityHashMap;
 import java.util.LinkedHashMap;
 import java.util.Map;
 
@@ -14,44 +15,67 @@ import org.slf4j.LoggerFactory;
 final class TerrainDiagnostics {
 	private static final Logger LOGGER = LoggerFactory.getLogger("vantaboost-vulkan");
 	private static final int REPORT_INTERVAL = 2_000;
-	private static final Map<String, Integer> REASONS = new LinkedHashMap<>();
+	// Counted by identity so that recording a draw allocates nothing: reasons are almost all literals.
+	private static final Map<String, int[]> MESH_REASONS = new IdentityHashMap<>();
+	private static final Map<String, int[]> INDEXED_REASONS = new IdentityHashMap<>();
 	private static long batches;
 	private static long draws;
 	private static long meshBatches;
 	private static long indexedBatches;
-	private static volatile String lastMeshDispatch = "none";
+	private static int firstGroup, dispatchCount, totalTaskGroups = -1;
+	private static long drawRange, regionRange, regionGroupRange;
 
 	private TerrainDiagnostics() {}
 
 	static void record(String path, String reason, int drawCount) {
 		batches++;
 		draws += Math.max(0, drawCount);
-		if ("gpu_mesh".equals(path)) meshBatches++;
-		else if ("indexed".equals(path)) indexedBatches++;
-		REASONS.merge(path + ":" + reason, 1, Integer::sum);
+		boolean mesh = "gpu_mesh".equals(path);
+		if (mesh) meshBatches++;
+		else indexedBatches++;
+		Map<String, int[]> reasons = mesh ? MESH_REASONS : INDEXED_REASONS;
+		int[] count = reasons.get(reason);
+		if (count == null) reasons.put(reason, count = new int[1]);
+		count[0]++;
 		if (batches >= REPORT_INTERVAL) {
 			LOGGER.info("Terrain diagnostics (last {} Sodium batches): path=GPU mesh {} batches, indexed {} batches; {} submitted section draws; reasons={}",
-					batches, meshBatches, indexedBatches, draws, REASONS);
+					batches, meshBatches, indexedBatches, draws, drainReasons());
 			batches = 0;
 			draws = 0;
 			meshBatches = 0;
 			indexedBatches = 0;
-			REASONS.clear();
 		}
 	}
 
-	static void recordMeshDispatch(int firstGroup, int dispatchCount, int totalTaskGroups, long drawRange, long regionRange, long regionGroupRange) {
-		lastMeshDispatch = "firstTaskGroup=" + firstGroup + ", dispatchXYZ=" + dispatchCount + "x1x1"
+	/** The counts since the last call, by "path:reason"; clears them. */
+	static Map<String, Integer> drainReasons() {
+		Map<String, Integer> totals = new LinkedHashMap<>();
+		MESH_REASONS.forEach((reason, count) -> totals.merge("gpu_mesh:" + reason, count[0], Integer::sum));
+		INDEXED_REASONS.forEach((reason, count) -> totals.merge("indexed:" + reason, count[0], Integer::sum));
+		MESH_REASONS.clear();
+		INDEXED_REASONS.clear();
+		return totals;
+	}
+
+	static void recordMeshDispatch(int first, int count, int total, long draws, long regions, long regionGroups) {
+		firstGroup = first;
+		dispatchCount = count;
+		totalTaskGroups = total;
+		drawRange = draws;
+		regionRange = regions;
+		regionGroupRange = regionGroups;
+	}
+
+	/** Formatted only when a log line needs it. */
+	static String lastMeshDispatch() {
+		if (totalTaskGroups < 0) return "none";
+		return "firstTaskGroup=" + firstGroup + ", dispatchXYZ=" + dispatchCount + "x1x1"
 				+ ", totalTaskGroups=" + totalTaskGroups + ", drawBufferRange=" + drawRange
 				+ ", regionBufferRange=" + regionRange + ", regionGroupBufferRange=" + regionGroupRange;
 	}
 
-	static String lastMeshDispatch() {
-		return lastMeshDispatch;
-	}
-
 	static void deviceLost(String context) {
-		LOGGER.error("Vulkan DEVICE LOST: {}; last GPU mesh dispatch: {}", context, lastMeshDispatch);
+		LOGGER.error("Vulkan DEVICE LOST: {}; last GPU mesh dispatch: {}", context, lastMeshDispatch());
 	}
 
 	static void failure(Throwable failure) {
