@@ -60,22 +60,15 @@ class VkMeshShaderSourceTest {
         assertTrue(task.contains("(region.chunkAddress & 15ul) == 0ul"));
         assertTrue(task.contains("indexEnd <= region.indexSize / 4ul"));
         assertTrue(task.contains("veloRegionVisible = veloRegionIndex < uint(regionCommands.length()) ? 1u : 0u"));
-        assertTrue(!task.contains("hizOccluded(regionLower, regionUpper)"));
-        assertTrue(!task.contains("regionInsideFrustum(regionLower, regionUpper)"));
-        assertTrue(!task.contains("bool regionVisible = true"));
-        assertTrue(!task.contains("if (visible && veloHiZ.enabled != 0u)"));
         assertTrue(task.contains("lane < veloDrawCount"));
 		assertTrue(task.contains("group.firstDrawAndCount & ~31u"));
 		assertTrue(task.contains("(group.firstDrawAndCount & 31u) + 1u"));
 		assertTrue(task.contains("veloCurrentTime = group.currentTime"));
-        assertTrue(task.contains("veloPayload.meshGroupOffsets[i] = totalMeshGroups"));
-        assertTrue(!task.contains("hizOccluded(sectionLower, sectionUpper)"));
-        assertTrue(!task.contains("for (uint corner = 0u; corner < 8u; corner++)"));
-        assertTrue(task.contains("binding = 10"));
         assertTrue(task.contains("uint taskGroupBase"));
-        assertTrue(VkMeshPipeline.PUSH_BYTES == 100);
-        assertTrue(task.contains("EmitMeshTasksEXT(veloPayload.meshGroupOffsets[veloVisibleCount], 1u, 1u)"));
-        assertTrue(!task.contains("veloVisibleCount * veloMaxMeshGroups"));
+        assertEquals(4, VkMeshPipeline.PUSH_BYTES);
+        assertTrue(task.contains("EmitMeshTasksEXT(veloTotalMeshGroups, 1u, 1u)"));
+        // Draws keep Sodium's order: atomics would shuffle translucent geometry.
+        assertTrue(!task.contains("atomicAdd"));
 
         String directMesh = VkMeshPipeline.meshShaderSource(
                 "layout(std140) uniform ChunkData { vec4 value; };\\nin uvec2 a_Position;\\nin vec4 a_Color;\\nin uvec2 a_TexCoord;\\nin uvec4 a_LightAndData;\\nout vec4 v_Color;\\nout vec2 v_TexCoord;\\nout vec2 v_FragDistance;\\nout float fadeFactor;\\nflat out uint v_Material;\\nuniform sampler2D u_LightTex;\\nvoid _vert_init() {}\\nvoid main() { _vert_init(); gl_Position = vec4(0.0); v_Color = vec4(1.0); v_TexCoord = vec2(0.0); v_FragDistance = vec2(0.0); fadeFactor = 1.0; v_Material = 0u; }",
@@ -126,24 +119,6 @@ class VkMeshShaderSourceTest {
         assertTrue(!VkBufferArena.canReuseAllocation(1024, 2048, false));
         assertTrue(!VkBufferArena.canReuseAllocation(4096, 2048, true));
         assertTrue(!VkBufferArena.canReuseAllocation(4096, 0, false));
-    }
-
-    @Test
-    void hizCaptureSkipsSmallTerrainSets() {
-        assertTrue(!VkHiZ.shouldCapture(0));
-        assertTrue(!VkHiZ.shouldCapture(VkHiZ.MIN_REGIONS_FOR_CAPTURE - 1));
-        assertTrue(VkHiZ.shouldCapture(VkHiZ.MIN_REGIONS_FOR_CAPTURE));
-        assertTrue(VkHiZ.shouldCapture(VkHiZ.MIN_REGIONS_FOR_CAPTURE + 1));
-    }
-
-    @Test
-    void hizMipChainCoversOddEdgesAndHasExpectedLevelCount() {
-        assertEquals(11, VkHiZ.mipCountFor(1920, 1080));
-        assertEquals(1, VkHiZ.mipCountFor(1, 1));
-        assertEquals(0, VkHiZ.mipCountFor(0, 1080));
-        assertEquals(2, VkHiZ.downsampleEnd(0, 2, 5));
-        assertEquals(5, VkHiZ.downsampleEnd(1, 2, 5));
-        assertEquals(3, VkHiZ.downsampleEnd(1, 2, 3));
     }
 
     @Test
@@ -227,6 +202,8 @@ class VkMeshShaderSourceTest {
                 """;
         String meshSource = VkMeshPipeline.meshShaderSource(vertex, block);
         assertTrue(meshSource.contains("meshGroupOffsets[middle] <= taskIndex"));
+        // Same clip depth as the indexed path, or terrain sorts wrongly against everything else.
+        assertTrue(meshSource.contains("veloClip.z = (veloClip.z + veloClip.w) * 0.5"));
         assertTrue(meshSource.contains("max_vertices = 168, max_primitives = 84"));
         assertTrue(meshSource.contains("int64_t vertexLimit = int64_t(drawRegion.vertexSize / 20ul)"));
         assertTrue(meshSource.contains("drawRegion.chunkSize < 1024ul"));
@@ -244,15 +221,12 @@ class VkMeshShaderSourceTest {
         try (ShaderCompiler compiler = new ShaderCompiler()) {
             ByteBuffer task = compiler.compileTask(VkMeshPipeline.taskShaderSource(), "vantaboost-terrain-task");
             ByteBuffer mesh = compiler.compileMesh(meshSource, "vantaboost-terrain-mesh");
-            ByteBuffer hiz = compiler.compileCompute(VkHiZ.computeShaderSource(), "vantaboost-hiz-build");
             try {
                 assertTrue(task.remaining() > 0, "task shader should produce SPIR-V");
                 assertTrue(mesh.remaining() > 0, "mesh shader should produce SPIR-V");
-                assertTrue(hiz.remaining() > 0, "Hi-Z compute shader should produce SPIR-V");
             } finally {
                 MemoryUtil.memFree(task);
                 MemoryUtil.memFree(mesh);
-                MemoryUtil.memFree(hiz);
             }
         }
     }

@@ -288,7 +288,9 @@ public final class VkCore implements AutoCloseable {
 						&& meshProperties.maxMeshOutputMemorySize() >= 10416
 						&& meshProperties.maxMeshPayloadAndOutputMemorySize() >= 10688;
 			}
-			meshShaderLimitsSupported = taskFeature && meshLimits;
+			// The task and mesh shaders address Sodium's buffers with 64-bit integers.
+			boolean shaderInt64 = features2.features().shaderInt64();
+			meshShaderLimitsSupported = taskFeature && meshLimits && shaderInt64;
 			taskShader = meshShaderLimitsSupported;
 			maxTaskWorkGroupDispatch = taskDispatchLimit;
 			maxMeshWorkGroupDispatch = meshDispatchLimit;
@@ -328,6 +330,7 @@ public final class VkCore implements AutoCloseable {
 			vkGetPhysicalDeviceFeatures(physicalDevice, supported);
 			VkPhysicalDeviceFeatures features = VkPhysicalDeviceFeatures.calloc(stack)
 					.multiDrawIndirect(supported.multiDrawIndirect())
+					.shaderInt64(supported.shaderInt64())
 					.samplerAnisotropy(supported.samplerAnisotropy())
 					.fillModeNonSolid(supported.fillModeNonSolid())
 					.logicOp(supported.logicOp())
