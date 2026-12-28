@@ -34,6 +34,18 @@
 - Benchmark results: None. This is compatibility work, not an FPS optimization. No performance gain is claimed.
 - Rollback condition: Revert the Vulkan 1.2 path if KHR entry points or feature-chain validation fail on a conformant 1.2 driver, or if any visible rendering/synchronization regression appears. Keep OpenGL fallback regardless.
 
+### [VB-90-P19] Repair the task/mesh terrain path and drop its unused depth pyramid
+
+- Status: Implemented — verified on a software Vulkan driver; real-GPU validation and benchmark pending
+- Target Minecraft version: 1.21.11 with Sodium 0.8.12 (ported to 26.1)
+- Subsystem: Vulkan task/mesh terrain renderer
+- Relevant source paths: `MeshShaderSources.java`, `VkMeshPipeline.java`, `SodiumTerrain.java`, `VkCore.java`
+- Root causes: (1) mesh vertices skipped the OpenGL to Vulkan clip-depth remap, clipping near geometry and writing depths that did not match the indexed path or anything else in the scene; (2) the shaders use 64-bit integers but `shaderInt64` was never enabled; (3) the indexed fallback flushed a pending mesh batch after binding its own descriptors and push constants, which the mesh layout disturbs; (4) visible draws were compacted with atomics, so their order was not preserved.
+- Also removed: a depth pyramid was built every frame with 96 or more resident regions, but no shader called the occlusion test. The pyramid, its compute pass and the unused frustum planes are gone.
+- Validation evidence: a local offscreen harness drew the same 86 section draws through both paths with Sodium's real shaders on Mesa lavapipe 25.2.8. Before: depth differed on all 11,443 covered pixels (max 0.71) and 5,627 colour pixels differed. After: depth within 6e-8 on all pixels, 2 colour pixels differed, no validation errors; alpha-blended output matched to 4 pixels.
+- Benchmark results: None. Software rasterizer timings say nothing about GPUs. No FPS gain is claimed, and the path stays opt-in (`gpuMeshPathQuadExpansion=true` in `config/vantaboost.properties`).
+- Rollback condition: any device loss or visual difference from the indexed path on real hardware.
+
 ### [VB-90-P17] Restore indexed terrain as safe default after mesh-path hardware regression
 
 - Status: Implemented — automated validation pending; target-GPU mesh-path diagnosis remains open
