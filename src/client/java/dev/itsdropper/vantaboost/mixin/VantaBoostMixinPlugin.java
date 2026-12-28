@@ -53,6 +53,14 @@ public final class VantaBoostMixinPlugin implements IMixinConfigPlugin {
             "dev.itsdropper.vantaboost.mixin.LevelRendererBlockEntityOcclusionMixin",
             "dev.itsdropper.vantaboost.mixin.BlockEntityRenderDispatcherOcclusionMixin"
     );
+    private static final Set<String> INSTANCING_MIXINS = Set.of(
+            "dev.itsdropper.vantaboost.mixin.ModelInstancingMixin",
+            "dev.itsdropper.vantaboost.mixin.InstancingFrameMixin",
+            "dev.itsdropper.vantaboost.mixin.InstancingReloadMixin"
+    );
+    /** These change how entity models are drawn, so GPU entity drawing stays out of their way. */
+    private static final List<String> OTHER_MODEL_RENDERERS = List.of(
+            "iris", "entity_model_features", "acceleratedrendering", "rentities");
     private static final String CLIENT_LEVEL_OCCLUSION_MIXIN =
             "dev.itsdropper.vantaboost.mixin.ClientLevelOcclusionMixin";
 
@@ -90,6 +98,9 @@ public final class VantaBoostMixinPlugin implements IMixinConfigPlugin {
             return !Boolean.getBoolean("vantaboost.disableItemMeshFix")
                     && FabricLoader.getInstance().isModLoaded("sodium");
         }
+        if (INSTANCING_MIXINS.contains(mixinClassName)) {
+            return instancingCompatible();
+        }
         if (ENTITY_OCCLUSION_MIXINS.contains(mixinClassName)) {
             return entityOcclusionEnabled;
         }
@@ -100,6 +111,10 @@ public final class VantaBoostMixinPlugin implements IMixinConfigPlugin {
             return entityOcclusionEnabled || blockEntityOcclusionEnabled;
         }
         return true;
+    }
+
+    private static boolean instancingCompatible() {
+        return OTHER_MODEL_RENDERERS.stream().noneMatch(FabricLoader.getInstance()::isModLoaded);
     }
 
     private static boolean isEnabled(String enabledProperty, String disabledProperty) {

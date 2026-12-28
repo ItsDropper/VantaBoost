@@ -1,5 +1,6 @@
 package dev.itsdropper.vantaboost.profile;
 
+import java.awt.image.BufferedImage;
 import java.io.IOException;
 import java.lang.management.ManagementFactory;
 import java.nio.file.Files;
@@ -10,6 +11,9 @@ import java.util.HashSet;
 import java.util.Map;
 import java.util.Set;
 
+import javax.imageio.ImageIO;
+
+import dev.itsdropper.vantaboost.entity.GpuEntities;
 import jdk.jfr.Recording;
 import jdk.jfr.consumer.RecordedEvent;
 import jdk.jfr.consumer.RecordedFrame;
@@ -35,6 +39,7 @@ public final class SceneProfile implements FabricClientGameTest {
             context.runOnClient(client -> System.out.println("PROFILE entities in client world: "
                     + client.level.getEntityCount()));
             context.runOnClient(client -> meshCapacity());
+            compareEntityDrawing(context);
             // Two windows: the difference between them is the noise floor.
             measure(context, 1);
             measure(context, 2);
@@ -44,6 +49,7 @@ public final class SceneProfile implements FabricClientGameTest {
 
     private static void populate(TestServerContext server) {
         server.runCommand("time set noon");
+        server.runCommand("gamerule doDaylightCycle false");
         server.runCommand("gamerule doMobSpawning false");
         server.runCommand("gamemode spectator @p");
         server.runCommand("execute as @p at @s run tp @s ~ ~4 ~ 0 15");
@@ -65,6 +71,52 @@ public final class SceneProfile implements FabricClientGameTest {
         if (Boolean.getBoolean("vantaboost.profileWall")) {
             // The case entity culling is for: a solid wall between the camera and every mob.
             server.runCommand("execute as @p at @s run fill ~-20 ~-4 ~4 ~20 ~6 ~4 stone");
+        }
+    }
+
+    /** The same frozen scene drawn both ways must look the same. */
+    private static void compareEntityDrawing(ClientGameTestContext context) {
+        boolean wanted = Boolean.getBoolean("vantaboost.gpuEntities");
+        context.runOnClient(client -> client.options.hideGui = true);
+        context.waitTicks(5);
+        GpuEntities.setEnabled(false);
+        context.waitTicks(5);
+        Path vanilla = context.takeScreenshot("entities-vanilla");
+        Path vanillaAgain = context.takeScreenshot("entities-vanilla-again");
+        long before = GpuEntities.instancesDrawn();
+        GpuEntities.setEnabled(true);
+        context.waitTicks(5);
+        Path gpu = context.takeScreenshot("entities-gpu");
+        System.out.println("PROFILE gpu instances drawn " + (GpuEntities.instancesDrawn() - before)
+                + " failed=" + GpuEntities.failed());
+        difference("vanilla against vanilla", vanilla, vanillaAgain);
+        difference("vanilla against gpu", vanilla, gpu);
+        GpuEntities.setEnabled(wanted);
+        context.runOnClient(client -> client.options.hideGui = false);
+    }
+
+    private static void difference(String title, Path left, Path right) {
+        try {
+            BufferedImage a = ImageIO.read(left.toFile());
+            BufferedImage b = ImageIO.read(right.toFile());
+            int changed = 0;
+            int large = 0;
+            for (int y = 0; y < a.getHeight(); y++) {
+                for (int x = 0; x < a.getWidth(); x++) {
+                    int p = a.getRGB(x, y);
+                    int q = b.getRGB(x, y);
+                    int worst = 0;
+                    for (int shift = 0; shift <= 16; shift += 8) {
+                        worst = Math.max(worst, Math.abs(((p >> shift) & 255) - ((q >> shift) & 255)));
+                    }
+                    if (worst > 0) changed++;
+                    if (worst > 8) large++;
+                }
+            }
+            System.out.printf("PROFILE pixels %s: %d differ, %d by more than 8, of %d%n",
+                    title, changed, large, a.getWidth() * a.getHeight());
+        } catch (IOException error) {
+            throw new IllegalStateException(error);
         }
     }
 

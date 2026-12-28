@@ -29,8 +29,6 @@ jobs:
               -PvantaboostProfileArgs="$2" | grep -E "PROFILE|BUILD|Exception|Mixin apply|error:" || exit 1
           }
           set -o pipefail
-          run "open, before" "-Dvantaboost.disableItemMeshFix=true"
-          run "open, item mesh fix" ""
-          run "open, fix, culling off" "-Dvantaboost.disableEntityOcclusion=true"
-          run "wall, fix, culling on" "-Dvantaboost.profileWall=true"
-          run "wall, fix, culling off" "-Dvantaboost.profileWall=true -Dvantaboost.disableEntityOcclusion=true"
+          run "open, gpu entities off" ""
+          run "open, gpu entities on" "-Dvantaboost.gpuEntities=true"
+          run "open, gpu entities on, culling off" "-Dvantaboost.gpuEntities=true -Dvantaboost.disableEntityOcclusion=true"
