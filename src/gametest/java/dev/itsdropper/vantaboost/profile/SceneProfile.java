@@ -39,7 +39,7 @@ public final class SceneProfile implements FabricClientGameTest {
             context.runOnClient(client -> System.out.println("PROFILE entities in client world: "
                     + client.level.getEntityCount()));
             context.runOnClient(client -> meshCapacity());
-            compareEntityDrawing(context);
+            compareEntityDrawing(context, world.getServer());
             // Two windows: the difference between them is the noise floor.
             measure(context, 1);
             measure(context, 2);
@@ -75,24 +75,57 @@ public final class SceneProfile implements FabricClientGameTest {
     }
 
     /** The same frozen scene drawn both ways must look the same. */
-    private static void compareEntityDrawing(ClientGameTestContext context) {
+    private static void compareEntityDrawing(ClientGameTestContext context, TestServerContext server) {
         boolean wanted = Boolean.getBoolean("vantaboost.gpuEntities");
         context.runOnClient(client -> client.options.hideGui = true);
-        context.waitTicks(5);
+        // Idle animations would otherwise move the mobs between screenshots.
+        server.runCommand("tick freeze");
         GpuEntities.setEnabled(false);
-        context.waitTicks(5);
+        context.waitTicks(40);
         Path vanilla = context.takeScreenshot("entities-vanilla");
-        Path vanillaAgain = context.takeScreenshot("entities-vanilla-again");
         long before = GpuEntities.instancesDrawn();
         GpuEntities.setEnabled(true);
-        context.waitTicks(5);
+        context.waitTicks(40);
         Path gpu = context.takeScreenshot("entities-gpu");
         System.out.println("PROFILE gpu instances drawn " + (GpuEntities.instancesDrawn() - before)
                 + " failed=" + GpuEntities.failed());
+        GpuEntities.setEnabled(false);
+        context.waitTicks(40);
+        Path vanillaAgain = context.takeScreenshot("entities-vanilla-again");
         difference("vanilla against vanilla", vanilla, vanillaAgain);
         difference("vanilla against gpu", vanilla, gpu);
+        if (!wanted) sideBySide(vanilla, gpu);
+        server.runCommand("tick unfreeze");
         GpuEntities.setEnabled(wanted);
         context.runOnClient(client -> client.options.hideGui = false);
+    }
+
+    /** Prints vanilla, instanced and a difference mask as one PNG, so it can be looked at from the log. */
+    private static void sideBySide(Path left, Path right) {
+        try {
+            BufferedImage a = ImageIO.read(left.toFile());
+            BufferedImage b = ImageIO.read(right.toFile());
+            int w = a.getWidth();
+            int h = a.getHeight();
+            BufferedImage out = new BufferedImage(w, h * 3, BufferedImage.TYPE_INT_RGB);
+            for (int y = 0; y < h; y++) {
+                for (int x = 0; x < w; x++) {
+                    int p = a.getRGB(x, y);
+                    int q = b.getRGB(x, y);
+                    out.setRGB(x, y, p);
+                    out.setRGB(x, y + h, q);
+                    out.setRGB(x, y + 2 * h, (p & 0xF8F8F8) == (q & 0xF8F8F8) ? (p & 0xFEFEFE) >> 1 : 0xFF00FF);
+                }
+            }
+            var bytes = new java.io.ByteArrayOutputStream();
+            ImageIO.write(out, "png", bytes);
+            String text = java.util.Base64.getEncoder().encodeToString(bytes.toByteArray());
+            for (int i = 0; i < text.length(); i += 4000) {
+                System.out.println("PROFILE png " + text.substring(i, Math.min(text.length(), i + 4000)));
+            }
+        } catch (IOException error) {
+            throw new IllegalStateException(error);
+        }
     }
 
     private static void difference(String title, Path left, Path right) {
