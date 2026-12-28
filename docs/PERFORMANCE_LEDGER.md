@@ -34,6 +34,16 @@
 - Benchmark results: None. This is compatibility work, not an FPS optimization. No performance gain is claimed.
 - Rollback condition: Revert the Vulkan 1.2 path if KHR entry points or feature-chain validation fail on a conformant 1.2 driver, or if any visible rendering/synchronization regression appears. Keep OpenGL fallback regardless.
 
+### [VB-90-P20] Allocation-free terrain path diagnostics
+
+- Status: Implemented — microbenchmarked; no in-game measurement
+- Subsystem: Vulkan terrain renderer diagnostics
+- Relevant source paths: `TerrainDiagnostics.java`
+- Measured baseline cost: every Sodium terrain draw concatenated a `path:reason` string and boxed a counter; every mesh dispatch formatted a log string that was only read on device loss.
+- Mechanism: count in per-path identity maps with primitive counters and format only when a report or error needs text.
+- Benchmark: standalone JVM loop on OpenJDK 21, 5 rounds of 20 million calls: about 42 ns and 87 bytes allocated per draw before, about 3 ns and 0 bytes after.
+- Expected effect: less render-thread garbage. The time saved per frame is tens of microseconds at most, so no visible FPS gain is claimed.
+
 ### [VB-90-P19] Repair the task/mesh terrain path and drop its unused depth pyramid
 
 - Status: Implemented — verified on a software Vulkan driver; real-GPU validation and benchmark pending
