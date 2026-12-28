@@ -39,6 +39,8 @@ public final class SceneProfile implements FabricClientGameTest {
             context.runOnClient(client -> System.out.println("PROFILE entities in client world: "
                     + client.level.getEntityCount()));
             context.runOnClient(client -> meshCapacity());
+            context.runOnClient(client -> System.out.println("PROFILE graphics backend "
+                    + com.mojang.blaze3d.systems.RenderSystem.getDevice().getBackendName()));
             compareEntityDrawing(context, world.getServer());
             // Two windows: the difference between them is the noise floor.
             measure(context, 1);

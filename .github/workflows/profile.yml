@@ -20,15 +20,16 @@ jobs:
       - uses: gradle/actions/setup-gradle@v5
         with:
           gradle-version: "9.4.0"
-      - run: sudo apt-get update && sudo apt-get install -y xvfb libgl1-mesa-dri libglx-mesa0
+      - run: sudo apt-get update && sudo apt-get install -y xvfb libgl1-mesa-dri libglx-mesa0 mesa-vulkan-drivers libvulkan1
       - name: Profile each variant
         run: |
           run() {
             echo "PROFILE ==== $1"
             xvfb-run -a -s "-screen 0 1280x720x24" gradle --no-daemon :runClientGameTest -PvantaboostProfile \
-              -PvantaboostProfileArgs="$2" | grep -E "PROFILE|BUILD|Exception|Mixin apply|error:" || exit 1
+              -PvantaboostProfileArgs="$2" $3 | grep -E "PROFILE|BUILD|Exception|Mixin apply|error:|ulkan|GPU entity|did not compile" || exit 1
           }
           set -o pipefail
           run "open, gpu entities off" ""
           run "open, gpu entities on" "-Dvantaboost.gpuEntities=true"
-          run "open, gpu entities on, culling off" "-Dvantaboost.gpuEntities=true -Dvantaboost.disableEntityOcclusion=true"
+          run "vulkan, gpu entities off" "" -PvantaboostProfileVulkan
+          run "vulkan, gpu entities on" "-Dvantaboost.gpuEntities=true" -PvantaboostProfileVulkan

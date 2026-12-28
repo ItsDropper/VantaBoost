@@ -64,6 +64,17 @@ if (providers.gradleProperty("vantaboostProfile").isPresent()) {
     }
     tasks.matching { it.name == "runClientGameTest" }.configureEach {
         jvmArgs "-XX:FlightRecorderOptions=stackdepth=256"
+        if (providers.gradleProperty("vantaboostProfileVulkan").isPresent()) {
+            // Load the Vulkan backend the way runClient does.
+            dependsOn ":vulkan-backend:remapJar"
+            doFirst {
+                def backend = project(":vulkan-backend").tasks.named("remapJar").get().archiveFile
+                copy {
+                    from backend
+                    into new File(workingDir, "mods")
+                }
+            }
+        }
         // Variants to compare, e.g. -PvantaboostProfileArgs="-Dvantaboost.disableEntityOcclusion=true"
         providers.gradleProperty("vantaboostProfileArgs").map { it.tokenize() }.getOrElse([]).each { jvmArgs it }
     }
