@@ -29,6 +29,8 @@ public final class VantaBoostMixinPlugin implements IMixinConfigPlugin {
             "dev.itsdropper.vantaboost.mixin.ParticleEngineDiagnosticsMixin";
     private static final String QUAD_PARTICLE_GROUP_MIXIN =
             "dev.itsdropper.vantaboost.mixin.QuadParticleGroupDiagnosticsMixin";
+    private static final String ITEM_MESH_MIXIN =
+            "dev.itsdropper.vantaboost.mixin.SodiumItemMeshMixin";
     private static final String PARTICLE_CULLING_MIXIN =
             "dev.itsdropper.vantaboost.mixin.QuadParticleGroupCullingMixin";
     private static final String DISABLE_PARTICLE_CULLING_PROPERTY =
@@ -83,6 +85,10 @@ public final class VantaBoostMixinPlugin implements IMixinConfigPlugin {
             return !Boolean.getBoolean(DISABLE_PARTICLE_CULLING_PROPERTY)
                     && (Boolean.getBoolean(CI_SMOKE_PROPERTY)
                     || FabricLoader.getInstance().isModLoaded("sodium"));
+        }
+        if (ITEM_MESH_MIXIN.equals(mixinClassName)) {
+            return !Boolean.getBoolean("vantaboost.disableItemMeshFix")
+                    && FabricLoader.getInstance().isModLoaded("sodium");
         }
         if (ENTITY_OCCLUSION_MIXINS.contains(mixinClassName)) {
             return entityOcclusionEnabled;
