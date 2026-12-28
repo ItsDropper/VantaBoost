@@ -648,7 +648,9 @@ public final class VkCore implements AutoCloseable {
 			VkPhysicalDeviceProperties props = VkPhysicalDeviceProperties.malloc(stack);
 			vkGetPhysicalDeviceProperties(device, props);
 			String name = props.deviceNameString();
-			if (props.deviceType() == VK_PHYSICAL_DEVICE_TYPE_CPU) {
+			// The override exists so CI can exercise the backend on lavapipe; it is far too slow to play on.
+			if (props.deviceType() == VK_PHYSICAL_DEVICE_TYPE_CPU
+					&& !Boolean.getBoolean("vantaboost.vulkan.allowSoftware")) {
 				return name + ": software Vulkan renderer is not enabled by default";
 			}
 			if (!Boolean.getBoolean("vantaboost.vulkan.anyGpu") && !goodGpu.test(name)) {

@@ -20,17 +20,16 @@ jobs:
       - uses: gradle/actions/setup-gradle@v5
         with:
           gradle-version: "9.4.0"
-      - run: sudo apt-get update && sudo apt-get install -y xvfb libgl1-mesa-dri libglx-mesa0
+      - run: sudo apt-get update && sudo apt-get install -y xvfb libgl1-mesa-dri libglx-mesa0 mesa-vulkan-drivers libvulkan1 vulkan-validationlayers
       - name: Profile each variant
         run: |
           run() {
             echo "PROFILE ==== $1"
             xvfb-run -a -s "-screen 0 1280x720x24" gradle --no-daemon :runClientGameTest -PvantaboostProfile \
-              -PvantaboostProfileArgs="$2" | grep -E "PROFILE|BUILD|Exception|Mixin apply|error:" || exit 1
+              -PvantaboostProfileArgs="$2" $3 | grep -E "PROFILE|BUILD|Exception|Mixin apply|error:|ulkan|VantaBoost|VUID|alidation|GPU entity|did not compile|ERROR" || exit 1
           }
           set -o pipefail
-          run "open, before" "-Dvantaboost.disableItemMeshFix=true"
-          run "open, item mesh fix" ""
-          run "open, fix, culling off" "-Dvantaboost.disableEntityOcclusion=true"
-          run "wall, fix, culling on" "-Dvantaboost.profileWall=true"
-          run "wall, fix, culling off" "-Dvantaboost.profileWall=true -Dvantaboost.disableEntityOcclusion=true"
+          run "open, gpu entities off" ""
+          run "open, gpu entities on" "-Dvantaboost.gpuEntities=true"
+          run "vulkan, gpu entities off" "-Dvantaboost.vulkan.allowSoftware=true -Dvantaboost.vulkan.validate=true" -PvantaboostProfileVulkan
+          run "vulkan, gpu entities on" "-Dvantaboost.gpuEntities=true -Dvantaboost.vulkan.allowSoftware=true -Dvantaboost.vulkan.validate=true" -PvantaboostProfileVulkan

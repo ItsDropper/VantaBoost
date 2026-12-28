@@ -18,7 +18,13 @@
     "MinecraftFrameCaptureMixin",
     "KeyboardHandlerFrameCaptureMixin",
     "ClientSmokeTestMixin",
-    "SodiumItemMeshMixin"
+    "SodiumItemMeshMixin",
+    "ModelPartAccessor",
+    "RenderTypeAccessor",
+    "RenderSetupAccessor",
+    "ModelInstancingMixin",
+    "InstancingFrameMixin",
+    "InstancingReloadMixin"
   ],
   "injectors": {
     "defaultRequire": 1
