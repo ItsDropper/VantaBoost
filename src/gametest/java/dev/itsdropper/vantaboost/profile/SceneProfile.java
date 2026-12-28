@@ -1,6 +1,7 @@
 package dev.itsdropper.vantaboost.profile;
 
 import java.io.IOException;
+import java.lang.management.ManagementFactory;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
@@ -33,6 +34,10 @@ public final class SceneProfile implements FabricClientGameTest {
             context.takeScreenshot("profile-scene");
             context.runOnClient(client -> System.out.println("PROFILE entities in client world: "
                     + client.level.getEntityCount()));
+            context.runOnClient(client -> meshCapacity());
+            // Two windows: the difference between them is the noise floor.
+            measure(context, 1);
+            measure(context, 2);
             record(context);
         }
     }
@@ -57,6 +62,35 @@ public final class SceneProfile implements FabricClientGameTest {
             }
         }
         server.runCommand("execute as @p at @s run fill ~-15 ~-4 ~28 ~15 ~1 ~28 chest");
+        if (Boolean.getBoolean("vantaboost.profileWall")) {
+            // The case entity culling is for: a solid wall between the camera and every mob.
+            server.runCommand("execute as @p at @s run fill ~-20 ~-4 ~4 ~20 ~6 ~4 stone");
+        }
+    }
+
+    private static void meshCapacity() {
+        try {
+            Class<?> type = Class.forName("net.caffeinemc.mods.sodium.client.render.frapi.mesh.MutableMeshImpl");
+            var data = type.getSuperclass().getDeclaredField("data");
+            data.setAccessible(true);
+            int[] array = (int[]) data.get(type.getDeclaredConstructor().newInstance());
+            System.out.println("PROFILE item mesh starts with " + array.length + " ints");
+        } catch (ReflectiveOperationException error) {
+            throw new IllegalStateException(error);
+        }
+    }
+
+    /** CPU time and memory the render thread needs for 600 ticks, without the sampler running. */
+    private static void measure(ClientGameTestContext context, int window) {
+        long[] thread = new long[1];
+        context.runOnClient(client -> thread[0] = Thread.currentThread().threadId());
+        var threads = (com.sun.management.ThreadMXBean) ManagementFactory.getThreadMXBean();
+        long cpu = threads.getThreadCpuTime(thread[0]);
+        long bytes = threads.getThreadAllocatedBytes(thread[0]);
+        context.waitTicks(600);
+        System.out.printf("PROFILE window %d: render thread CPU %.0f ms, allocated %d MB%n", window,
+                (threads.getThreadCpuTime(thread[0]) - cpu) / 1e6,
+                (threads.getThreadAllocatedBytes(thread[0]) - bytes) >> 20);
     }
 
     private static void record(ClientGameTestContext context) {
@@ -80,6 +114,7 @@ public final class SceneProfile implements FabricClientGameTest {
     private static void report(Path file) throws IOException {
         Map<String, Long> self = new HashMap<>();
         Map<String, Long> total = new HashMap<>();
+        Map<String, Long> callers = new HashMap<>();
         Map<String, Long> allocated = new HashMap<>();
         Map<String, Long> allocatedBy = new HashMap<>();
         long samples = 0;
@@ -94,6 +129,10 @@ public final class SceneProfile implements FabricClientGameTest {
             if (sample) {
                 samples++;
                 self.merge(name(frames.get(0)), 1L, Long::sum);
+                if (frames.size() > 2) {
+                    callers.merge(name(frames.get(0)) + " <- " + name(frames.get(1)) + " <- " + name(frames.get(2)),
+                            1L, Long::sum);
+                }
                 Set<String> seen = new HashSet<>();
                 for (RecordedFrame frame : frames) {
                     if (seen.add(name(frame))) total.merge(name(frame), 1L, Long::sum);
@@ -107,6 +146,7 @@ public final class SceneProfile implements FabricClientGameTest {
         System.out.println("PROFILE render thread samples: " + samples);
         top("self", self, 40, samples);
         top("total", total, 120, samples);
+        top("callers", callers, 50, samples);
         top("allocated-type KB", allocated, 20, 1024);
         top("allocated-at KB", allocatedBy, 30, 1024);
     }

@@ -64,6 +64,8 @@ if (providers.gradleProperty("vantaboostProfile").isPresent()) {
     }
     tasks.matching { it.name == "runClientGameTest" }.configureEach {
         jvmArgs "-XX:FlightRecorderOptions=stackdepth=256"
+        // Variants to compare, e.g. -PvantaboostProfileArgs="-Dvantaboost.disableEntityOcclusion=true"
+        providers.gradleProperty("vantaboostProfileArgs").map { it.tokenize() }.getOrElse([]).each { jvmArgs it }
     }
 }
 
