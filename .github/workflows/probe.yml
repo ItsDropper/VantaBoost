@@ -1,0 +1,38 @@
+name: Probe render API
+on:
+  push:
+    branches: [probe/render-api]
+permissions:
+  contents: read
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: "21" }
+      - uses: gradle/actions/setup-gradle@v4
+        with: { gradle-version: "9.4.0" }
+      - run: gradle compileClientJava --no-daemon -q
+      - name: Signatures
+        run: |
+          JARS=$(find ~/.gradle/caches/fabric-loom .gradle -name '*.jar' | grep -i minecraft | grep -iv sources)
+          echo "$JARS"
+          CP=$(echo "$JARS" | tr '\n' ':')
+          P=net.minecraft.client
+          B=com.mojang.blaze3d
+          javap -p -cp "$CP" \
+            "$P.renderer.feature.ModelFeatureRenderer" "$P.renderer.feature.ModelFeatureRenderer\$Storage" \
+            "$P.renderer.feature.FeatureRenderDispatcher" \
+            "$P.renderer.SubmitNodeStorage\$ModelSubmit" \
+            "$P.renderer.rendertype.RenderType" "$P.renderer.rendertype.RenderSetup" \
+            "$P.model.Model" "$P.model.geom.ModelPart" "$P.model.geom.ModelPart\$Cube" "$P.model.geom.ModelPart\$Polygon" "$P.model.geom.ModelPart\$Vertex" \
+            "$P.renderer.DynamicUniforms" "$P.renderer.texture.OverlayTexture" \
+            "$B.pipeline.RenderPipeline" "$B.pipeline.RenderPipeline\$Builder" "$B.pipeline.RenderPipeline\$Snippet" \
+            "$B.systems.RenderPass" "$B.systems.GpuDevice" "$B.systems.CommandEncoder" "$B.systems.RenderSystem" \
+            "$B.buffers.GpuBuffer" "$B.vertex.VertexFormat" "$B.vertex.VertexFormatElement" "$B.shaders.UniformType"
+          echo ===== BYTECODE
+          javap -p -c -cp "$CP" "$P.renderer.rendertype.RenderType" | sed -n '/public void draw(/,/areturn\|      return$/p'
+          javap -p -c -cp "$CP" "$P.renderer.feature.ModelFeatureRenderer" | grep -E '^  [a-zA-Z].*\(|invoke|getstatic'
+          echo ===== SHADER INTERFACE
+          for j in $JARS; do unzip -l "$j" 2>/dev/null | grep -q 'assets/minecraft/shaders/core/entity.vsh' && { unzip -p "$j" assets/minecraft/shaders/core/entity.vsh; break; }; done
