@@ -68,11 +68,8 @@ if (providers.gradleProperty("vantaboostProfile").isPresent()) {
             // Load the Vulkan backend the way runClient does.
             dependsOn ":vulkan-backend:remapJar"
             doFirst {
-                def backend = project(":vulkan-backend").tasks.named("remapJar").get().archiveFile
-                copy {
-                    from backend
-                    into new File(workingDir, "mods")
-                }
+                def backend = project(":vulkan-backend").tasks.named("remapJar").get().archiveFile.get().asFile
+                jvmArgs "-Dfabric.addMods=" + backend.absolutePath
             }
         }
         // Variants to compare, e.g. -PvantaboostProfileArgs="-Dvantaboost.disableEntityOcclusion=true"

@@ -26,10 +26,8 @@ jobs:
           run() {
             echo "PROFILE ==== $1"
             xvfb-run -a -s "-screen 0 1280x720x24" gradle --no-daemon :runClientGameTest -PvantaboostProfile \
-              -PvantaboostProfileArgs="$2" $3 | grep -E "PROFILE|BUILD|Exception|Mixin apply|error:|ulkan|GPU entity|did not compile" || exit 1
+              -PvantaboostProfileArgs="$2" $3 | grep -E "PROFILE|BUILD|Exception|Mixin apply|error:|ulkan|VantaBoost|GPU entity|did not compile|ERROR" || exit 1
           }
           set -o pipefail
-          run "open, gpu entities off" ""
-          run "open, gpu entities on" "-Dvantaboost.gpuEntities=true"
           run "vulkan, gpu entities off" "" -PvantaboostProfileVulkan
           run "vulkan, gpu entities on" "-Dvantaboost.gpuEntities=true" -PvantaboostProfileVulkan
