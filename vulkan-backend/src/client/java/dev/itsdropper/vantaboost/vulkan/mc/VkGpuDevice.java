@@ -46,8 +46,6 @@ public final class VkGpuDevice implements GpuDevice {
 	private final VkCommandEncoderImpl encoder;
 	private SodiumTerrain terrain;
 	private SodiumCommands sodiumCommands;
-	private VkHiZ hiz;
-	private boolean hizInitializationFailed;
 	private final java.util.HashMap<String, VkSlot> slots = new java.util.HashMap<>();
 	/** The names Minecraft passes are mostly the same string objects: found by identity before by content. */
 	private final java.util.IdentityHashMap<String, VkSlot> slotsByName = new java.util.IdentityHashMap<>();
@@ -119,8 +117,6 @@ public final class VkGpuDevice implements GpuDevice {
 	public void endFrame() {
 		if (terrain != null) terrain.flushMeshBatch();
 		presenter.endFrame();
-		if (terrain != null) terrain.endFrame();
-		invalidateHiZ();
 	}
 
 	public void setVsync(boolean vsync) {
@@ -369,7 +365,6 @@ public final class VkGpuDevice implements GpuDevice {
             stream.submit(0, 0);
             vkDeviceWaitIdle(core.device);
             terrain.clear();
-            invalidateHiZ();
         }
     }
 
@@ -384,36 +379,6 @@ public final class VkGpuDevice implements GpuDevice {
 	SodiumCommands sodiumCommands() {
 		if (sodiumCommands == null) sodiumCommands = new SodiumCommands(this);
 		return sodiumCommands;
-	}
-
-	VkHiZ hiz() {
-		if (hiz == null && !hizInitializationFailed) {
-			try {
-				hiz = new VkHiZ(core, stream);
-				if (!hiz.available()) {
-					org.slf4j.LoggerFactory.getLogger("vantaboost-vulkan")
-							.info("Hi-Z occlusion unavailable: R32_SFLOAT storage+sampling is unsupported");
-				}
-			} catch (RuntimeException e) {
-				hizInitializationFailed = true;
-				org.slf4j.LoggerFactory.getLogger("vantaboost-vulkan")
-						.warn("Hi-Z occlusion initialization failed; retaining frustum-only culling: {}", e.toString());
-			}
-		}
-		return hiz;
-	}
-
-	boolean captureHiZ(VkGpuTextureView depth, Matrix4fc projection, Matrix4fc modelView, long regionGeneration) {
-		VkHiZ manager = hiz();
-		return manager != null && manager.capture(depth, projection, modelView, regionGeneration);
-	}
-
-	boolean isHiZValid(VkGpuTextureView depth, Matrix4fc projection, Matrix4fc modelView, long regionGeneration) {
-		return hiz != null && hiz.isValid(depth, projection, modelView, regionGeneration);
-	}
-
-	void invalidateHiZ() {
-		if (hiz != null) hiz.invalidate();
 	}
 
 	@Override
@@ -443,10 +408,6 @@ public final class VkGpuDevice implements GpuDevice {
 		if (sodiumCommands != null) {
 			sodiumCommands.closeDevice();
 			sodiumCommands = null;
-		}
-		if (hiz != null) {
-			hiz.close();
-			hiz = null;
 		}
 		pipelines.close();
 		presenter.close();

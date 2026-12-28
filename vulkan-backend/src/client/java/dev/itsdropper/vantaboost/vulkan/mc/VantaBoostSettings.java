@@ -17,8 +17,8 @@ public final class VantaBoostSettings {
         return FabricLoader.getInstance().getConfigDir().resolve("vantaboost.properties");
     }
     private static final String GPU_MESH_PATH_PROPERTY = "gpuMeshPathQuadExpansion";
-    // The indexed renderer is the known-good path. Mesh shaders remain an explicit experiment
-    // until the prior VK_ERROR_DEVICE_LOST / missing-terrain regression is verified on hardware.
+    // The indexed renderer is the known-good path. The mesh path stays opt-in until it has been
+    // run and benchmarked on real GPUs.
     private static volatile boolean gpuMeshPath = false;
 
     private VantaBoostSettings() {}
@@ -34,9 +34,8 @@ public final class VantaBoostSettings {
                 LoggerFactory.getLogger("vantaboost-vulkan").warn("Could not load VantaBoost settings", error);
             }
         }
-        // A new opt-in key prevents stale configurations from re-enabling the previous
-        // unverified mesh shader implementation. The quad-expanded path stays opt-in until
-        // its output and performance are verified on real hardware.
+        // A new opt-in key prevents stale configurations from re-enabling an older mesh
+        // shader implementation.
         gpuMeshPath = readGpuMeshPath(properties);
     }
 
