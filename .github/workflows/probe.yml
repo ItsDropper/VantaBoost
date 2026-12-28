@@ -21,18 +21,15 @@ jobs:
           CP=$(echo "$JARS" | tr '\n' ':')
           P=net.minecraft.client
           B=com.mojang.blaze3d
-          javap -p -cp "$CP" \
-            "$P.renderer.feature.ModelFeatureRenderer" "$P.renderer.feature.ModelFeatureRenderer\$Storage" \
-            "$P.renderer.feature.FeatureRenderDispatcher" \
-            "$P.renderer.SubmitNodeStorage\$ModelSubmit" \
-            "$P.renderer.rendertype.RenderType" "$P.renderer.rendertype.RenderSetup" \
-            "$P.model.Model" "$P.model.geom.ModelPart" "$P.model.geom.ModelPart\$Cube" "$P.model.geom.ModelPart\$Polygon" "$P.model.geom.ModelPart\$Vertex" \
-            "$P.renderer.DynamicUniforms" "$P.renderer.texture.OverlayTexture" \
-            "$B.pipeline.RenderPipeline" "$B.pipeline.RenderPipeline\$Builder" "$B.pipeline.RenderPipeline\$Snippet" \
-            "$B.systems.RenderPass" "$B.systems.GpuDevice" "$B.systems.CommandEncoder" "$B.systems.RenderSystem" \
-            "$B.buffers.GpuBuffer" "$B.vertex.VertexFormat" "$B.vertex.VertexFormatElement" "$B.shaders.UniformType"
-          echo ===== BYTECODE
-          javap -p -c -cp "$CP" "$P.renderer.rendertype.RenderType" | sed -n '/public void draw(/,/areturn\|      return$/p'
-          javap -p -c -cp "$CP" "$P.renderer.feature.ModelFeatureRenderer" | grep -E '^  [a-zA-Z].*\(|invoke|getstatic'
-          echo ===== SHADER INTERFACE
-          for j in $JARS; do unzip -l "$j" 2>/dev/null | grep -q 'assets/minecraft/shaders/core/entity.vsh' && { unzip -p "$j" assets/minecraft/shaders/core/entity.vsh; break; }; done
+          javap -p -cp "$CP" "$P.renderer.ShaderManager" "$B.shaders.ShaderType" "$B.shaders.ShaderSource" \
+            "$B.systems.RenderSystem\$AutoStorageIndexBuffer" "$B.pipeline.CompiledRenderPipeline" "$B.systems.ScissorState" \
+            "$P.renderer.rendertype.OutputTarget" "$P.renderer.rendertype.LayeringTransform" "$P.renderer.rendertype.TextureTransform" \
+            "$P.renderer.rendertype.RenderSetup\$TextureAndSampler" "$B.vertex.VertexFormat\$Builder" "$B.vertex.DefaultVertexFormat" \
+            "$B.vertex.PoseStack\$Pose" "$B.vertex.PoseStack" "$B.pipeline.RenderPipeline\$UniformDescription" "$P.renderer.RenderPipelines" \
+            | grep -v "lambda\$"
+          javap -p -cp "$CP" $P.Minecraft | grep -i "shader\|getInstance"
+          echo ===== GL
+          javap -p -c -cp "$CP" com.mojang.blaze3d.opengl.GlDevice | awk '/^  [a-zA-Z].*\(/{p=/precompilePipeline|getOrCompilePipeline|compilePipeline|compileShader/} p' | grep -E '^  [a-zA-Z]|invoke|getfield'
+          echo ===== PART
+          javap -p -c -cp "$CP" "$P.model.geom.ModelPart" | sed -n '/public void render(com.mojang.blaze3d.vertex.PoseStack, com.mojang.blaze3d.vertex.VertexConsumer, int, int, int);/,/public void rotateBy/p;/public void translateAndRotate/,/private void compile/p'
+          javap -p -c -cp "$CP" "$P.model.geom.ModelPart\$Cube" | sed -n '/public void compile/,$p'
