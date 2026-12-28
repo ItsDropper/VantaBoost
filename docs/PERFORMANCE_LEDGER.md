@@ -12,6 +12,18 @@
 - Benchmark results: None. This is compatibility work, not an FPS optimization. No performance gain is claimed.
 - Rollback condition: Revert the Vulkan 1.2 path if KHR entry points or feature-chain validation fail on a conformant 1.2 driver, or if any visible rendering/synchronization regression appears. Keep OpenGL fallback regardless.
 
+### [VB-90-P21] Smaller per-item mesh in Sodium's item render states
+
+- Status: Implemented — allocation measured in CI; no FPS or frame-time gain measured
+- Target: Minecraft 1.21.11 and 26.1 to 26.4 with Sodium
+- Subsystem: entity and item render-state extraction
+- Relevant source paths: `SodiumItemMeshMixin.java`, `VantaBoostMixinPlugin.java`
+- Measured baseline: a JFR profile of 400 mobs and armour stands showed `MutableMeshImpl.<init>` as by far the largest allocation site. Every item layer of every render state gets an `int[288]`, and render states are rebuilt each frame.
+- Mechanism: start with room for one quad (36 ints); the existing doubling still grows it when a mod emits quads.
+- Benchmark (CI, software OpenGL, 600 ticks, second window): render-thread allocation 1932 MB before, 1354 MB after (-30%). Render-thread CPU time 10263 ms before, 10681 ms after: no change beyond run-to-run noise.
+- Also measured: entity occlusion culling on versus off made no CPU difference beyond noise, with or without a wall (10681 vs 11056 ms open, 11252 vs 11470 ms wall), and allocated about 100 to 200 MB more when on.
+- Force off with `-Dvantaboost.disableItemMeshFix=true`.
+
 ### [VB-90-P20] Allocation-free terrain path diagnostics
 
 - Status: Implemented — microbenchmarked; no in-game measurement

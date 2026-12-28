@@ -24,7 +24,7 @@ jobs:
       - name: Profile each variant
         run: |
           run() {
-            echo "PROFILE ==== variant: $1"
+            echo "PROFILE ==== $1"
             xvfb-run -a -s "-screen 0 1280x720x24" gradle --no-daemon :runClientGameTest -PvantaboostProfile \
               -PvantaboostProfileArgs="$2" | grep -E "PROFILE|BUILD|Exception|Mixin apply|error:" || exit 1
           }
