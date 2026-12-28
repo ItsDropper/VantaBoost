@@ -1016,3 +1016,21 @@ A genuine in-tree Vulkan backend is not a small mixin optimization. It requires 
 - Fails open without Sodium or if the call changes. Disable with `-Dvantaboost.disableParticleCulling=true`.
 - Not yet verified: in-game appearance, and any frame-time gain. Compare with
   `-Dvantaboost.profileParticleExtraction=true` in a particle-heavy scene with hidden sources.
+
+## [VB-90-P22] GPU entity instancing (opt-in, 1.21.11)
+
+- Hypothesis: in crowds, most model drawing time is the CPU rewriting the same cube vertices for every
+  entity. Uploading each model once and sending only part matrices moves that work to the vertex shader.
+- Mechanism: groups of 4 or more of one model in an opaque entity render type are drawn with one instanced
+  call per 16 KiB matrix block. The game's `core/entity` vertex shader is patched at runtime, so its
+  lighting and fog code is reused. Translucent, outlined, sprite-mapped and damaged models, unevenly scaled
+  poses and unknown cube classes stay on the vanilla path. Off when Iris, EMF, Accelerated Rendering or
+  Rentities is installed.
+- Enable: `-Dvantaboost.gpuEntities=true`.
+- CI evidence (400 husks, cows and armour stands; software drivers; `.github/workflows/profile.yml`):
+  share of render thread Java samples in `ModelFeatureRenderer.renderBatch` fell from 17-34% to 4-11%
+  across runs. On the Vulkan backend (lavapipe) total render thread CPU over 600 ticks fell about 9%.
+  On OpenGL (llvmpipe) vertex shading runs on the render thread, so total CPU did not improve there.
+- Appearance: on a tick-frozen scene, 6 (OpenGL) and 2 (Vulkan) of 409,920 pixels differ from vanilla by
+  more than 8 levels; the rest are identical or within lighting rounding.
+- Not verified: any real GPU, FPS, Fabric mods that hook model rendering beyond the ones listed.
