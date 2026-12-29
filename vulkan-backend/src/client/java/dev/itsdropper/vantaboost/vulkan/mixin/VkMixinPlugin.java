@@ -37,7 +37,7 @@ public final class VkMixinPlugin implements IMixinConfigPlugin {
         } else if (sodiumVersion == null) {
             LOGGER.info("Sodium is not installed: Vulkan terrain integration is unavailable. Keeping Minecraft on OpenGL.");
         } else if (!VulkanCompatibility.isSupportedSodiumVersion(sodiumVersion)) {
-            LOGGER.warn("Unsupported Sodium version {} (VantaBoost Vulkan currently supports mc1.21.11-0.8.12 only). Keeping Minecraft on OpenGL.", sodiumVersion);
+            LOGGER.warn("Unsupported Sodium version {} (VantaBoost Vulkan supports Sodium 0.8.12 to 0.8.15 on 1.21.11). Keeping Minecraft on OpenGL.", sodiumVersion);
         }
         if (enabled && System.getProperty("org.lwjgl.system.stackSize") == null) {
             System.setProperty("org.lwjgl.system.stackSize", "512");

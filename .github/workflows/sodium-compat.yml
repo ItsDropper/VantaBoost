@@ -1,0 +1,79 @@
+name: Sodium compatibility
+
+# Tries Sodium releases that VantaBoost does not allow yet, so the allow list is only widened on evidence.
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: "17 5 * * 1"
+  push:
+    branches: ["ci/sodium**"]
+
+permissions:
+  contents: read
+
+jobs:
+  releases:
+    runs-on: ubuntu-24.04
+    outputs:
+      matrix: ${{ steps.list.outputs.matrix }}
+    steps:
+      - uses: actions/checkout@v6
+      - id: list
+        run: |
+          set -o pipefail
+          python3 .github/scripts/sodium_matrix.py | tee list.txt
+          grep '^matrix=' list.txt >> "$GITHUB_OUTPUT"
+
+  try:
+    needs: releases
+    name: ${{ matrix.minecraft }} with Sodium ${{ matrix.sodium }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.releases.outputs.matrix) }}
+    env:
+      LIBGL_ALWAYS_SOFTWARE: "1"
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          # main is tested at the commit that triggered the run; other versions at their branch.
+          ref: ${{ matrix.ref == 'main' && github.sha || matrix.ref }}
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: ${{ matrix.java }}
+      - uses: gradle/actions/setup-gradle@v5
+        with:
+          gradle-version: ${{ matrix.gradle }}
+      - run: sudo apt-get update && sudo apt-get install -y xvfb libgl1-mesa-dri libglx-mesa0 mesa-vulkan-drivers libvulkan1 vulkan-validationlayers
+      - name: Load a world on Vulkan (1.21.11)
+        if: matrix.ref == 'main'
+        run: |
+          set -o pipefail
+          xvfb-run -a -s "-screen 0 1280x720x24" gradle --no-daemon :runClientGameTest -PvantaboostProfile \
+            -PvantaboostProfileVulkan -PsodiumVersion=${{ matrix.id }} \
+            -PvantaboostProfileArgs="-Dvantaboost.vulkan.allowSoftware=true -Dvantaboost.vulkan.anySodium=true -Dvantaboost.vulkan.validate=true" \
+            2>&1 | tee run.log | grep -E "PROFILE|BUILD|Exception|Mixin|error:|ulkan|[Ss]odium|VantaBoost|VUID" || true
+          grep -q "BUILD SUCCESSFUL" run.log
+          grep -q "PROFILE graphics backend.*Vulkan" run.log
+      # The 26.1 run below only reaches the title screen, before terrain code loads, so the API is checked too.
+      - name: Compile the terrain adapter against it (26.1)
+        if: matrix.ref == 'mc-26.1'
+        run: |
+          sed -i 's/mc26\.1\.2-0\.8\.11-fabric/${{ matrix.id }}/' vulkan-backend/build.gradle
+          gradle --no-daemon :vulkan-backend:compileClientJava
+          git checkout vulkan-backend/build.gradle
+      - name: Start on Vulkan (26.1)
+        if: matrix.ref == 'mc-26.1'
+        run: |
+          set -o pipefail
+          timeout 600s gradle --no-daemon :runClient -PvantaboostCiSmokeSodiumVulkan=true -PsodiumVersion=${{ matrix.id }} 2>&1 | tee run.log
+          grep -qi "vulkan" run.log
+          ! grep -E "Unsupported Sodium|supports only Sodium|Keeping Minecraft on OpenGL" run.log
+      - name: Start with Sodium installed (26.2 and newer)
+        if: matrix.ref != 'main' && matrix.ref != 'mc-26.1'
+        run: |
+          mkdir -p run/mods
+          curl -fsSL -o run/mods/sodium.jar "${{ matrix.file }}"
+          timeout 600s gradle --no-daemon :runClient -PvantaboostCiSmoke=true

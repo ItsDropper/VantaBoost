@@ -60,7 +60,7 @@ if (providers.gradleProperty("vantaboostProfile").isPresent()) {
     repositories { maven { url = "https://api.modrinth.com/maven" } }
     dependencies {
         modImplementation "net.fabricmc.fabric-api:fabric-api:0.141.4+1.21.11"
-        modRuntimeOnly "maven.modrinth:AANobbMI:NFkjnzWE" // Sodium 0.8.12, as players run it
+        modRuntimeOnly "maven.modrinth:AANobbMI:" + providers.gradleProperty("sodiumVersion").getOrElse("NFkjnzWE") // 0.8.12 by default
     }
     tasks.matching { it.name == "runClientGameTest" }.configureEach {
         jvmArgs "-XX:FlightRecorderOptions=stackdepth=256"
