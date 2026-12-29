@@ -14,7 +14,9 @@ final class VulkanCompatibility {
     }
 
     static boolean isBackendAllowed(boolean irisLoaded, String sodiumVersion) {
-        return !irisLoaded && isSupportedSodiumVersion(sodiumVersion);
+        // anySodium is for the compatibility CI run only: it tries a Sodium release before it is allowed.
+        return !irisLoaded && (isSupportedSodiumVersion(sodiumVersion)
+                || sodiumVersion != null && Boolean.getBoolean("vantaboost.vulkan.anySodium"));
     }
 
     static boolean isSupportedSodiumVersion(String sodiumVersion) {

@@ -34,7 +34,8 @@ dependencies {
     mappings loom.officialMojangMappings()
     modImplementation "net.fabricmc:fabric-loader:0.18.1"
     // Compile against the exact Fabric 1.21.11 Sodium 0.8.12 API; runtime remains user-provided.
-    modCompileOnly "maven.modrinth:AANobbMI:NFkjnzWE"
+    // -PsodiumVersion=<Modrinth version id> compiles and runs against another release (sodium-compat.yml).
+    modCompileOnly "maven.modrinth:AANobbMI:" + providers.gradleProperty("sodiumVersion").getOrElse("NFkjnzWE")
 
     // Match Minecraft 1.21.11's bundled LWJGL ABI.
     implementation "org.lwjgl:lwjgl-vulkan:3.3.3"
