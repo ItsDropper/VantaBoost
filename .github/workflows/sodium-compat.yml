@@ -57,6 +57,13 @@ jobs:
             2>&1 | tee run.log | grep -E "PROFILE|BUILD|Exception|Mixin|error:|ulkan|[Ss]odium|VantaBoost|VUID" || true
           grep -q "BUILD SUCCESSFUL" run.log
           grep -q "PROFILE graphics backend.*Vulkan" run.log
+      # The 26.1 run below only reaches the title screen, before terrain code loads, so the API is checked too.
+      - name: Compile the terrain adapter against it (26.1)
+        if: matrix.ref == 'mc-26.1'
+        run: |
+          sed -i 's/mc26\.1\.2-0\.8\.11-fabric/${{ matrix.id }}/' vulkan-backend/build.gradle
+          gradle --no-daemon :vulkan-backend:compileClientJava
+          git checkout vulkan-backend/build.gradle
       - name: Start on Vulkan (26.1)
         if: matrix.ref == 'mc-26.1'
         run: |

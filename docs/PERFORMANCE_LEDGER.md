@@ -1034,3 +1034,11 @@ A genuine in-tree Vulkan backend is not a small mixin optimization. It requires 
 - Appearance: on a tick-frozen scene, 6 (OpenGL) and 2 (Vulkan) of 409,920 pixels differ from vanilla by
   more than 8 levels; the rest are identical or within lighting rounding.
 - Not verified: any real GPU, FPS, Fabric mods that hook model rendering beyond the ones listed.
+
+## Sodium 0.8.13 to 0.8.15 allowed for Vulkan on 1.21.11 (2026-12-29)
+
+- Change: compatibility only; no performance claim.
+- Evidence: the backend compiled against 0.8.12 loaded a flat world on software Vulkan (lavapipe) with each of 0.8.13, 0.8.14 and 0.8.15, and terrain screenshots looked correct (sodium-compat.yml).
+- Not verified: real GPUs, long sessions, non-flat terrain.
+- 26.1: Sodium 0.9.x changes the interfaces the terrain adapter implements (it does not compile), so it stays blocked.
+- Rollback: remove the version from `VulkanCompatibility.SUPPORTED_SODIUM_VERSIONS`.

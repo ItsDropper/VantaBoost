@@ -6,7 +6,7 @@ import urllib.request
 
 # branch, Minecraft version, newest Sodium already allowed (None: no allow list), Java, Gradle
 TARGETS = [
-    ("main", "1.21.11", (0, 8, 12), "21", "9.4.0"),
+    ("main", "1.21.11", (0, 8, 15), "21", "9.4.0"),
     ("mc-26.1", "26.1.2", (0, 8, 11), "25", "9.5.1"),
     ("mc-26.2", "26.2", None, "25", "9.5.1"),
     ("mc-26.3", "26.3", None, "25", "9.6.0"),

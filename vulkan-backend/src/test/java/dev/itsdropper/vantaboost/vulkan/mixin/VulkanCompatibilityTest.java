@@ -19,15 +19,18 @@ class VulkanCompatibilityTest {
     @Test
     void keepsVulkanDisabledForUnknownSodiumVersions() {
         assertFalse(VulkanCompatibility.isBackendAllowed(false, "mc1.21.11-0.8.11"));
-        assertFalse(VulkanCompatibility.isBackendAllowed(false, "mc1.21.11-0.8.13"));
+        assertFalse(VulkanCompatibility.isBackendAllowed(false, "mc1.21.11-0.8.16"));
         assertFalse(VulkanCompatibility.isBackendAllowed(false, "mc1.21.11-0.8.120"));
     }
 
     @Test
-    void allowsOnlyTheCompiledAndTestedSodiumVersion() {
+    void allowsOnlyTestedSodiumVersions() {
         assertTrue(VulkanCompatibility.isBackendAllowed(false, "mc1.21.11-0.8.12"));
         assertTrue(VulkanCompatibility.isBackendAllowed(false, "0.8.12"));
         assertTrue(VulkanCompatibility.isBackendAllowed(false, "0.8.12+mc1.21.11"));
+        assertTrue(VulkanCompatibility.isBackendAllowed(false, "0.8.13+mc1.21.11"));
+        assertTrue(VulkanCompatibility.isBackendAllowed(false, "mc1.21.11-0.8.14"));
+        assertTrue(VulkanCompatibility.isBackendAllowed(false, "0.8.15+mc1.21.11"));
     }
 
     @Test
