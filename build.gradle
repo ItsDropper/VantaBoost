@@ -19,7 +19,7 @@ repositories {
 configurations.create("sodiumSmoke") { transitive = false }
 
 dependencies {
-    sodiumSmoke "maven.modrinth:sodium:mc26.1.2-0.8.11-fabric"
+    sodiumSmoke "maven.modrinth:sodium:" + providers.gradleProperty("sodiumVersion").getOrElse("mc26.1.2-0.8.11-fabric")
     minecraft "com.mojang:minecraft:${project.minecraft_version}"
 
     implementation "net.fabricmc:fabric-loader:${project.loader_version}"
@@ -171,6 +171,9 @@ tasks.matching { it.name == "runClient" }.configureEach {
     if (providers.gradleProperty("vantaboostCiSmokeSodiumVulkan").isPresent()) {
         useXvfb.set(true)
         jvmArgs "-Dvantaboost.ciSmoke=true", "-Dvantaboost.vulkan=true", "-Dvantaboost.vulkan.allowSoftware=true", "-Dvantaboost.vulkan.anyGpu=true"
+        if (providers.gradleProperty("sodiumVersion").isPresent()) {
+            jvmArgs "-Dvantaboost.vulkan.anySodium=true"
+        }
         doFirst {
             copy {
                 from(configurations.getByName("sodiumSmoke"))
