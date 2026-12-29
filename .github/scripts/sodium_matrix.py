@@ -30,7 +30,15 @@ for ref, minecraft, allowed, java, gradle in TARGETS:
         if number and (allowed is None or tuple(map(int, number.groups())) > allowed):
             newer.append(release)
     print(f"# {minecraft}: {[r['version_number'] for r in newer]}")
-    for release in newer[:4 if allowed else 1]:
+    # Stable releases players are likely to have, plus the newest of each older release line.
+    stable = [r for r in newer if r["version_type"] == "release"]
+    picked = stable[:3 if allowed else 1]
+    if allowed:
+        lines = {}
+        for release in stable:
+            lines.setdefault(re.search(r"(\d+\.\d+)\.\d+", release["version_number"].replace(minecraft, "")).group(1), release)
+        picked += [r for r in lines.values() if r not in picked]
+    for release in picked:
         include.append({"ref": ref, "minecraft": minecraft, "java": java, "gradle": gradle,
                         "id": release["id"], "sodium": release["version_number"],
                         "file": next((f for f in release["files"] if f["primary"]), release["files"][0])["url"]})
