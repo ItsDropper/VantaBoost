@@ -11,6 +11,51 @@ final class MeshShaderSources {
 	private static final Pattern LOOSE = Pattern.compile(
 			"(?m)^[ \\t]*uniform[ \\t]+(float|int|uint|bool|vec2|vec3|vec4|ivec2|ivec3|ivec4|mat3|mat4)[ \\t]+(\\w+)[ \\t]*;[^\\n]*$");
 
+	/** Sodium's own varyings. Their locations are fixed and shared by the mesh and fragment stages. */
+	private static final java.util.Map<String, Integer> SODIUM_VARYINGS = java.util.Map.of(
+			"v_Color", 0, "v_TexCoord", 1, "v_FragDistance", 2, "fadeFactor", 3, "v_Material", 4);
+
+	/** A scalar or vector vertex output. Other mods patch extra ones into Sodium's terrain shader. */
+	private static final Pattern VERTEX_OUTPUT = Pattern.compile(
+			"(?m)^[ \\t]*(?:layout[ \\t]*\\([^)]*\\)[ \\t]*)?((?:(?:flat|smooth|noperspective|centroid|sample)[ \\t]+)*)"
+					+ "out[ \\t]+(float|int|uint|vec[234]|ivec[234]|uvec[234])[ \\t]+(\\w+)[ \\t]*;");
+
+	/** Locations for the vertex outputs Sodium does not declare itself, numbered after Sodium's. */
+	private static java.util.Map<String, Integer> extraVaryings(String vertexSource) {
+		java.util.Map<String, Integer> extras = new java.util.LinkedHashMap<>();
+		java.util.regex.Matcher output = VERTEX_OUTPUT.matcher(vertexSource);
+		while (output.find()) {
+			String name = output.group(3);
+			if (!SODIUM_VARYINGS.containsKey(name)) extras.putIfAbsent(name, SODIUM_VARYINGS.size() + extras.size());
+		}
+		return extras;
+	}
+
+	/**
+	 * Turns each extra output into an ordinary global, so the vertex code stays as written, plus a per-vertex array
+	 * that {@code veloEmitExtras} copies it into. The define keeps the copy under the same #if as the declaration.
+	 */
+	private static String arrayExtraOutputs(String source, java.util.Map<String, Integer> extras) {
+		java.util.regex.Matcher output = VERTEX_OUTPUT.matcher(source);
+		StringBuilder result = new StringBuilder();
+		while (output.find()) {
+			String name = output.group(3);
+			Integer location = extras.get(name);
+			if (location == null) continue;
+			String type = output.group(2);
+			String replacement = "#define VELO_HAS_" + name + "\n" + type + " " + name + ";\n"
+					+ "layout(location = " + location + ") " + output.group(1) + "out " + type + " velo_" + name + "[];";
+			output.appendReplacement(result, java.util.regex.Matcher.quoteReplacement(replacement));
+		}
+		output.appendTail(result);
+		result.append("\nvoid veloEmitExtras(uint outputIndex) {\n");
+		for (String name : extras.keySet()) {
+			result.append("#ifdef VELO_HAS_").append(name).append("\n\tvelo_").append(name)
+					.append("[outputIndex] = ").append(name).append(";\n#endif\n");
+		}
+		return result.append("}\n").toString();
+	}
+
 	static String taskShaderSource() {
 		return """
 			#version 460
@@ -152,6 +197,7 @@ final class MeshShaderSources {
 				.replace("v_FragDistance =", "v_FragDistance[outputIndex] =")
 				.replace("fadeFactor =", "fadeFactor[outputIndex] =")
 				.replace("v_Material =", "v_Material[outputIndex] =");
+		source = arrayExtraOutputs(source, extraVaryings(vertexSource));
 		String declarations = """
 			#version 460
 			#extension GL_EXT_mesh_shader : require
@@ -271,9 +317,13 @@ final class MeshShaderSources {
 					uint i3 = indices.indexWords[indexBase + 4u];
 					uint vertexBase = quad * 4u;
 					processVertex(uint(int(i0) + draw.vertexOffset), vertexBase + 0u, draw, drawRegion, vertices, chunkData);
+					veloEmitExtras(vertexBase + 0u);
 					processVertex(uint(int(i1) + draw.vertexOffset), vertexBase + 1u, draw, drawRegion, vertices, chunkData);
+					veloEmitExtras(vertexBase + 1u);
 					processVertex(uint(int(i2) + draw.vertexOffset), vertexBase + 2u, draw, drawRegion, vertices, chunkData);
+					veloEmitExtras(vertexBase + 2u);
 					processVertex(uint(int(i3) + draw.vertexOffset), vertexBase + 3u, draw, drawRegion, vertices, chunkData);
+					veloEmitExtras(vertexBase + 3u);
 					gl_PrimitiveTriangleIndicesEXT[quad * 2u + 0u] =
 							uvec3(vertexBase + 0u, vertexBase + 1u, vertexBase + 2u);
 					gl_PrimitiveTriangleIndicesEXT[quad * 2u + 1u] =
@@ -310,7 +360,7 @@ final class MeshShaderSources {
 		}
 		return new ChunkReference(blockPattern.matcher(source).replaceFirst(""), declaration.toString(), macros.toString());
 	}
-	static String fragmentShaderSource(String fragmentSource, String block) {
+	static String fragmentShaderSource(String vertexSource, String fragmentSource, String block) {
 		// Sodium sources are desktop-GLSL. Strip every inherited version directive,
 		// including directives retained from imported snippets, then use Vulkan GLSL 460.
 		String source = Pattern.compile("(?m)^[ \\t]*#version[^\\r\\n]*(?:\\r?\\n|$)")
@@ -320,8 +370,8 @@ final class MeshShaderSources {
 
 		// Vulkan SPIR-V requires explicit locations on every user interface variable.
 		// Assign Sodium's stable varyings by name and number fragment outputs by declaration order.
-		java.util.Map<String, Integer> knownInputs = java.util.Map.of(
-				"v_Color", 0, "v_TexCoord", 1, "v_FragDistance", 2, "fadeFactor", 3, "v_Material", 4);
+		java.util.Map<String, Integer> knownInputs = new java.util.HashMap<>(SODIUM_VARYINGS);
+		knownInputs.putAll(extraVaryings(vertexSource));
 		java.util.Map<String, Integer> outputs = new java.util.LinkedHashMap<>();
 		Pattern declarations = Pattern.compile(
 				"(?m)^([ \\t]*)(?:layout[ \\t]*\\(([^)]*)\\)[ \\t]*)?((?:(?:flat|smooth|noperspective|centroid|sample)\\s+)*)"

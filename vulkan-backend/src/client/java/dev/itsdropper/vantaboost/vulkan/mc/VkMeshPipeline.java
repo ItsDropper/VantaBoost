@@ -58,8 +58,8 @@ final class VkMeshPipeline implements AutoCloseable {
 		return MeshShaderSources.meshShaderSource(vertexSource, block);
 	}
 
-	static String fragmentShaderSource(String fragmentSource, String block) {
-		return MeshShaderSources.fragmentShaderSource(fragmentSource, block);
+	static String fragmentShaderSource(String vertexSource, String fragmentSource, String block) {
+		return MeshShaderSources.fragmentShaderSource(vertexSource, fragmentSource, block);
 	}
 
 	VkMeshPipeline(VkCore core, RenderPipeline state, String taskSource, String meshSource, String fragmentSource,

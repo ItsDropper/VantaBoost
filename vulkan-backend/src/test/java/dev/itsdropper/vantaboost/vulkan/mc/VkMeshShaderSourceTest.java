@@ -95,7 +95,7 @@ class VkMeshShaderSourceTest {
                     fragColor = texture(u_BlockTex, v_TexCoord) * v_Color;
                 }
                 """;
-        String normalized = VkMeshPipeline.fragmentShaderSource(fragment,
+        String normalized = VkMeshPipeline.fragmentShaderSource("", fragment,
                 "layout(std140) uniform VeloTerrain { vec4 fogColor; };");
         assertTrue(normalized.startsWith("#version 460\n"));
         assertTrue(!normalized.contains("\\n#define sampler"), "GLSL header must contain a real line break");
@@ -228,6 +228,64 @@ class VkMeshShaderSourceTest {
                 MemoryUtil.memFree(task);
                 MemoryUtil.memFree(mesh);
             }
+        }
+    }
+
+    @Test
+    void varyingsAddedByOtherModsCompileAndKeepTheSameLocations() {
+        // The declarations and assignments Sodium Extra patches into Sodium's terrain shaders.
+        String vertex = """
+                #version 150
+                layout(std140) uniform ChunkData { vec4 value; };
+                in uvec2 a_Position;
+                in vec4 a_Color;
+                in uvec2 a_TexCoord;
+                in uvec4 a_LightAndData;
+                out vec4 v_Color;
+                out vec2 v_TexCoord;
+                out float v_PlanarDistance;
+                out vec2 v_SodiumExtraCylindricalDistance;
+                out vec2 v_FragDistance;
+                out float fadeFactor;
+                flat out uint v_Material;
+                void _vert_init() {}
+                void main() {
+                    _vert_init();
+                    v_PlanarDistance = 1.0;
+                    v_SodiumExtraCylindricalDistance = vec2(2.0);
+                    gl_Position = vec4(0.0);
+                    v_Color = vec4(1.0);
+                    v_TexCoord = vec2(0.0);
+                    v_FragDistance = vec2(0.0);
+                    fadeFactor = 1.0;
+                    v_Material = 0u;
+                }
+                """;
+        String fragment = """
+                #version 150
+                in vec4 v_Color;
+                in vec2 v_TexCoord;
+                in vec2 v_SodiumExtraCylindricalDistance;
+                in float v_PlanarDistance;
+                out vec4 fragColor;
+                void main() {
+                    fragColor = v_Color + vec4(v_TexCoord, v_PlanarDistance, v_SodiumExtraCylindricalDistance.x);
+                }
+                """;
+        String block = """
+                layout(push_constant) uniform VeloPush { vec3 u_RegionOffset; int u_CurrentTime; };
+                layout(std140) uniform VeloTerrain { mat4 u_ProjectionMatrix; };
+                """;
+        String mesh = VkMeshPipeline.meshShaderSource(vertex, block);
+        String normalized = VkMeshPipeline.fragmentShaderSource(vertex, fragment, block);
+        assertTrue(mesh.contains("layout(location = 5) out float velo_v_PlanarDistance[];"));
+        assertTrue(mesh.contains("layout(location = 6) out vec2 velo_v_SodiumExtraCylindricalDistance[];"));
+        assertTrue(mesh.contains("veloEmitExtras(vertexBase + 3u);"));
+        assertTrue(normalized.contains("layout(location = 5) in float v_PlanarDistance;"));
+        assertTrue(normalized.contains("layout(location = 6) in vec2 v_SodiumExtraCylindricalDistance;"));
+        try (ShaderCompiler compiler = new ShaderCompiler()) {
+            MemoryUtil.memFree(compiler.compileMesh(mesh, "vantaboost-terrain-mesh-extras"));
+            MemoryUtil.memFree(compiler.compile(normalized, false, "vantaboost-terrain-fragment-extras"));
         }
     }
 }
