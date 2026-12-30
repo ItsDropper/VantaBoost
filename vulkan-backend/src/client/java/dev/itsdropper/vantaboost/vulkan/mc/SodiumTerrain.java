@@ -700,7 +700,7 @@ public final class SodiumTerrain {
 		if (geometry == null && terrain.meshVertexLayoutSupported) {
 			terrain.meshTaskSource = VkMeshPipeline.taskShaderSource();
 			terrain.meshVertexSource = VkMeshPipeline.meshShaderSource(vertex, block.toString());
-			terrain.meshFragmentSource = VkMeshPipeline.fragmentShaderSource(fragment, block.toString());
+			terrain.meshFragmentSource = VkMeshPipeline.fragmentShaderSource(vertex, fragment, block.toString());
 		}
 		VkPipelines.Binding[] declared = terrain.pipeline.bindings;
 		terrain.slots = new byte[declared.length];
