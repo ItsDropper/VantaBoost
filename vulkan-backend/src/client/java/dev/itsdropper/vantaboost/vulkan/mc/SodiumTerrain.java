@@ -770,7 +770,6 @@ public final class SodiumTerrain {
 		programs.values().forEach(program -> program.terrain.destroy());
 		programs.clear();
 		active = null;
-		globalsOwner = null;
 	}
 
 	void removeRegion(SodiumTessellation tessellation) {
