@@ -84,7 +84,7 @@ final class VkMeshPipeline implements AutoCloseable {
 			fragment = createModule(compiler.compile(fragmentSource, false, name + ".frag"), name + ".frag");
 			try (MemoryStack stack = stackPush()) {
 				LongBuffer handle = stack.mallocLong(1);
-				VkDescriptorSetLayoutBinding.Buffer bindings = VkDescriptorSetLayoutBinding.calloc(6, stack);
+				VkDescriptorSetLayoutBinding.Buffer bindings = VkDescriptorSetLayoutBinding.calloc(7, stack);
 				int taskMesh = VK_SHADER_STAGE_TASK_BIT_EXT | VK_SHADER_STAGE_MESH_BIT_EXT;
 				bindings.get(0).binding(0).descriptorType(VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER).descriptorCount(1)
 						.stageFlags(VK_SHADER_STAGE_MESH_BIT_EXT | VK_SHADER_STAGE_FRAGMENT_BIT);
@@ -95,6 +95,7 @@ final class VkMeshPipeline implements AutoCloseable {
 				bindings.get(3).binding(6).descriptorType(VK_DESCRIPTOR_TYPE_STORAGE_BUFFER).descriptorCount(1).stageFlags(taskMesh);
 				bindings.get(4).binding(7).descriptorType(VK_DESCRIPTOR_TYPE_STORAGE_BUFFER).descriptorCount(1).stageFlags(taskMesh);
 				bindings.get(5).binding(8).descriptorType(VK_DESCRIPTOR_TYPE_STORAGE_BUFFER).descriptorCount(1).stageFlags(VK_SHADER_STAGE_TASK_BIT_EXT);
+				bindings.get(6).binding(9).descriptorType(VK_DESCRIPTOR_TYPE_STORAGE_BUFFER).descriptorCount(1).stageFlags(VK_SHADER_STAGE_MESH_BIT_EXT);
 				VkDescriptorSetLayoutCreateInfo setInfo = VkDescriptorSetLayoutCreateInfo.calloc(stack).sType$Default()
 						.flags(VK_DESCRIPTOR_SET_LAYOUT_CREATE_PUSH_DESCRIPTOR_BIT_KHR).pBindings(bindings);
 				check(vkCreateDescriptorSetLayout(core.device, setInfo, null, handle), "terrain mesh descriptor layout");
@@ -188,6 +189,7 @@ final class VkMeshPipeline implements AutoCloseable {
 	void draw(VkCommandBuffer commands,
 			long globalsBuffer, long globalsOffset, long globalsRange,
 			VkRenderPassImpl.Texture blocks, VkRenderPassImpl.Texture light,
+			long timesBuffer, long timesOffset, long timesRange,
 			long drawBuffer, long drawOffset, long drawRange,
 			long regionBuffer, long regionOffset, long regionRange,
 			long regionGroupBuffer, long regionGroupOffset, long regionGroupRange,
@@ -195,6 +197,8 @@ final class VkMeshPipeline implements AutoCloseable {
 		try (MemoryStack stack = stackPush()) {
 			VkDescriptorBufferInfo.Buffer globals = VkDescriptorBufferInfo.calloc(1, stack);
 			globals.get(0).buffer(globalsBuffer).offset(globalsOffset).range(globalsRange);
+			VkDescriptorBufferInfo.Buffer times = VkDescriptorBufferInfo.calloc(1, stack);
+			times.get(0).buffer(timesBuffer).offset(timesOffset).range(timesRange);
 			VkDescriptorBufferInfo.Buffer draws = VkDescriptorBufferInfo.calloc(1, stack);
 			draws.get(0).buffer(drawBuffer).offset(drawOffset).range(drawRange);
 			VkDescriptorBufferInfo.Buffer regions = VkDescriptorBufferInfo.calloc(1, stack);
@@ -204,7 +208,7 @@ final class VkMeshPipeline implements AutoCloseable {
 			VkDescriptorImageInfo.Buffer images = VkDescriptorImageInfo.calloc(2, stack);
 			images.get(0).sampler(blocks.sampler().handle).imageView(blocks.view().sampled).imageLayout(VK_IMAGE_LAYOUT_GENERAL);
 			images.get(1).sampler(light.sampler().handle).imageView(light.view().sampled).imageLayout(VK_IMAGE_LAYOUT_GENERAL);
-			VkWriteDescriptorSet.Buffer writes = VkWriteDescriptorSet.calloc(6, stack);
+			VkWriteDescriptorSet.Buffer writes = VkWriteDescriptorSet.calloc(7, stack);
 			writes.get(0).sType$Default().dstBinding(0).descriptorType(VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER).descriptorCount(1).pBufferInfo(globals);
 			images.position(0);
 			writes.get(1).sType$Default().dstBinding(2).descriptorType(VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER).descriptorCount(1).pImageInfo(images);
@@ -213,6 +217,7 @@ final class VkMeshPipeline implements AutoCloseable {
 			writes.get(3).sType$Default().dstBinding(6).descriptorType(VK_DESCRIPTOR_TYPE_STORAGE_BUFFER).descriptorCount(1).pBufferInfo(draws);
 			writes.get(4).sType$Default().dstBinding(7).descriptorType(VK_DESCRIPTOR_TYPE_STORAGE_BUFFER).descriptorCount(1).pBufferInfo(regions);
 			writes.get(5).sType$Default().dstBinding(8).descriptorType(VK_DESCRIPTOR_TYPE_STORAGE_BUFFER).descriptorCount(1).pBufferInfo(regionGroups);
+			writes.get(6).sType$Default().dstBinding(9).descriptorType(VK_DESCRIPTOR_TYPE_STORAGE_BUFFER).descriptorCount(1).pBufferInfo(times);
 			vkCmdPushDescriptorSetKHR(commands, VK_PIPELINE_BIND_POINT_GRAPHICS, layout, 0, writes);
 
 			if (taskGroupCount < 0 || (long) taskGroupCount * REGION_GROUP_RECORD_BYTES > regionGroupRange) {

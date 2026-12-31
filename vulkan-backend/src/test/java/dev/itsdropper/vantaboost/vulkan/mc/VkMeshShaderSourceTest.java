@@ -57,8 +57,7 @@ class VkMeshShaderSourceTest {
         assertTrue(task.contains("veloRegionVisible"));
         assertTrue(task.contains("region.vertexSize >= 20ul"));
         assertTrue(task.contains("region.indexSize >= 4ul"));
-        assertTrue(task.contains("region.chunkSize >= 1024ul"));
-        assertTrue(task.contains("(region.chunkAddress & 15ul) == 0ul"));
+        assertTrue(task.contains("uint regionId;"));
         assertTrue(task.contains("indexEnd <= region.indexSize / 4ul"));
         assertTrue(task.contains("veloRegionVisible = veloRegionIndex < uint(regionCommands.length()) ? 1u : 0u"));
         assertTrue(task.contains("lane < veloDrawCount"));
@@ -71,14 +70,6 @@ class VkMeshShaderSourceTest {
         // Draws keep Sodium's order: atomics would shuffle translucent geometry.
         assertTrue(!task.contains("atomicAdd"));
 
-        String directMesh = VkMeshPipeline.meshShaderSource(
-                "layout(std140) uniform ChunkData { vec4 value; };\\nin uvec2 a_Position;\\nin vec4 a_Color;\\nin uvec2 a_TexCoord;\\nin uvec4 a_LightAndData;\\nout vec4 v_Color;\\nout vec2 v_TexCoord;\\nout vec2 v_FragDistance;\\nout float fadeFactor;\\nflat out uint v_Material;\\nuniform sampler2D u_LightTex;\\nvoid _vert_init() {}\\nvoid main() { _vert_init(); gl_Position = vec4(0.0); v_Color = vec4(1.0); v_TexCoord = vec2(0.0); v_FragDistance = vec2(0.0); fadeFactor = 1.0; v_Material = 0u; }",
-                "layout(push_constant) uniform VeloPush { vec3 u_RegionOffset; int u_CurrentTime; };\\nlayout(std140) uniform VeloTerrain { mat4 u_ProjectionMatrix; };");
-        assertTrue(directMesh.contains("processVertex(uint(int(i0) + draw.vertexOffset), vertexBase + 0u, draw, drawRegion, vertices, chunkData)"));
-        assertTrue(!directMesh.contains("veloHashKeys"));
-
-
-
     }
 
     @Test
@@ -88,7 +79,7 @@ class VkMeshShaderSourceTest {
                 in vec4 v_Color;
                 in vec2 v_TexCoord;
                 in vec2 v_FragDistance;
-                in float fadeFactor;
+                in float v_fadeFactor;
                 flat in uint v_Material;
                 uniform sampler2D u_BlockTex;
                 out vec4 fragColor;
@@ -97,11 +88,12 @@ class VkMeshShaderSourceTest {
                 }
                 """;
         String normalized = VkMeshPipeline.fragmentShaderSource("", fragment,
-                "layout(std140) uniform VeloTerrain { vec4 fogColor; };");
+                "layout(std140) uniform u_Globals { vec4 u_FogColor; };");
         assertTrue(normalized.startsWith("#version 460\n"));
         assertTrue(!normalized.contains("\\n#define sampler"), "GLSL header must contain a real line break");
         assertEquals(1, normalized.split("#version", -1).length - 1);
         assertTrue(normalized.contains("layout(location = 0) in vec4 v_Color;"));
+        assertTrue(normalized.contains("layout(location = 3) in float v_fadeFactor;"));
         assertTrue(normalized.contains("layout(location = 4) flat in uint v_Material;"));
         assertTrue(normalized.contains("layout(location = 0) out vec4 fragColor;"));
         assertTrue(normalized.contains("layout(set = 0, binding = 2) uniform sampler2D u_BlockTex;"));
@@ -147,63 +139,82 @@ class VkMeshShaderSourceTest {
         assertEquals(3, VkMeshPipeline.taskGroupCount(65));
     }
 
-    @Test
-    void quadExpandedMeshShaderCompilesToSpirv() {
-        String vertex = """
-                #version 150
-                layout(std140) uniform ChunkData { vec4 value; };
+    /** The declarations and section time lookup of Sodium 0.9's terrain vertex shader. */
+    private static String sodiumVertex(String fade, String extraOutputs, String extraMain) {
+        return """
+                #version 330 core
+                #define USE_FOG
+                layout(std140) uniform u_Globals {
+                    mat4 u_ProjectionMatrix;
+                    mat4 u_ModelViewMatrix;
+                    float u_FadePeriodInv;
+                };
                 in uvec2 a_Position;
                 in vec4 a_Color;
                 in uvec2 a_TexCoord;
                 in uvec4 a_LightAndData;
                 out vec4 v_Color;
                 out vec2 v_TexCoord;
-                out vec2 v_FragDistance;
-                out float fadeFactor;
                 flat out uint v_Material;
-                uniform sampler2D u_LightTex;
-                void _vert_init() {}
+                %s
+                out vec2 v_FragDistance;
+                out float FADE;
+                uniform sampler2D u_LightTex; // The light map texture sampler
+                uniform isamplerBuffer u_SectionTimeInfo;
+                uniform vec3 u_RegionOffset;
+                uniform int u_CurrentTime;
+                uniform uint u_RegionID;
+                uint _draw_id;
+                void _vert_init() { _draw_id = a_LightAndData[3]; }
                 void main() {
                     _vert_init();
-                    gl_Position = vec4(0.0);
-                    v_Color = vec4(1.0);
+                    int chunkFade = texelFetch(u_SectionTimeInfo, int((u_RegionID * 256u) + uint(int(_draw_id)))).r;
+                    FADE = clamp(float(u_CurrentTime - chunkFade) * u_FadePeriodInv, 0.0, 1.0);
+                    %s
+                    gl_Position = u_ProjectionMatrix * u_ModelViewMatrix * vec4(u_RegionOffset, 1.0);
+                    v_Color = vec4(1.0) * texture(u_LightTex, vec2(0.0));
                     v_TexCoord = vec2(0.0);
                     v_FragDistance = vec2(0.0);
-                    fadeFactor = 1.0;
                     v_Material = 0u;
                 }
-                """;
-        String block = """
-                layout(push_constant) uniform VeloPush { vec3 u_RegionOffset; int u_CurrentTime; };
-                layout(std140) uniform VeloTerrain { mat4 u_ProjectionMatrix; };
-                """;
-        String meshSource = VkMeshPipeline.meshShaderSource(vertex, block);
-        assertTrue(meshSource.contains("meshGroupOffsets[middle] <= taskIndex"));
-        // Same clip depth as the indexed path, or terrain sorts wrongly against everything else.
-        assertTrue(meshSource.contains("veloClip.z = (veloClip.z + veloClip.w) * 0.5"));
-        assertTrue(meshSource.contains("max_vertices = 168, max_primitives = 84"));
-        assertTrue(meshSource.contains("int64_t vertexLimit = int64_t(drawRegion.vertexSize / 20ul)"));
-        assertTrue(meshSource.contains("drawRegion.chunkSize < 1024ul"));
-        assertTrue(meshSource.contains("(drawRegion.chunkAddress & 15ul) != 0ul"));
-        assertTrue(meshSource.contains("atomicOr(veloInvalidDraw, 1u)"));
-        assertTrue(meshSource.contains("i3 == i2 && i5 == i0"));
-        assertTrue(meshSource.contains("uint quadCount = segmentIndexCount / 6u"));
-        assertTrue(meshSource.contains("uint i3 = indices.indexWords[indexBase + 4u]"));
-        assertTrue(meshSource.contains("vertexCount = quadCount * 4u"));
-        assertTrue(meshSource.contains("primitiveCount = quadCount * 2u"));
-        assertTrue(meshSource.contains("uvec3(vertexBase + 0u, vertexBase + 1u, vertexBase + 2u)"));
-        assertTrue(meshSource.contains("uvec3(vertexBase + 2u, vertexBase + 3u, vertexBase + 0u)"));
-        assertTrue(!meshSource.contains("processVertex(vertexIndex, i, draw, drawRegion, vertices, chunkData)"));
-        assertTrue(!meshSource.contains("for (uint i = gl_LocalInvocationIndex; i < vertexCount;"));
-        try (ShaderCompiler compiler = new ShaderCompiler()) {
-            ByteBuffer task = compiler.compileTask(VkMeshPipeline.taskShaderSource(), "vantaboost-terrain-task");
-            ByteBuffer mesh = compiler.compileMesh(meshSource, "vantaboost-terrain-mesh");
-            try {
-                assertTrue(task.remaining() > 0, "task shader should produce SPIR-V");
-                assertTrue(mesh.remaining() > 0, "mesh shader should produce SPIR-V");
-            } finally {
-                MemoryUtil.memFree(task);
-                MemoryUtil.memFree(mesh);
+                """.formatted(extraOutputs, extraMain).replace("FADE", fade);
+    }
+
+    @Test
+    void sectionTimesBecomeAStorageBuffer() {
+        String source = MeshShaderSources.sectionTimesAsStorage(sodiumVertex("v_fadeFactor", "", ""));
+        assertTrue(source.contains("readonly buffer VeloSectionTimes { int velo_sectionTimes[]; };"));
+        assertTrue(source.contains("velo_sectionTimes[ int((u_RegionID * 256u) + uint(int(_draw_id)))];"));
+        assertFalse(source.contains("u_SectionTimeInfo"));
+    }
+
+    @Test
+    void quadExpandedMeshShaderCompilesToSpirv() {
+        for (String fade : new String[] {"fadeFactor", "v_fadeFactor"}) { // Sodium 0.9.2 and 0.9.4
+            String vertex = MeshShaderSources.sectionTimesAsStorage(sodiumVertex(fade, "", ""));
+            String meshSource = VkMeshPipeline.meshShaderSource(vertex, SodiumTerrain.PUSH_BLOCK);
+            assertTrue(meshSource.contains("meshGroupOffsets[middle] <= taskIndex"));
+            // Same clip depth as the indexed path, or terrain sorts wrongly against everything else.
+            assertTrue(meshSource.contains("veloClip.z = (veloClip.z + veloClip.w) * 0.5"));
+            assertTrue(meshSource.contains("max_vertices = 168, max_primitives = 84"));
+            assertTrue(meshSource.contains("int64_t vertexLimit = int64_t(drawRegion.vertexSize / 20ul)"));
+            assertTrue(meshSource.contains("#define u_RegionID drawRegion.regionId"));
+            assertTrue(meshSource.contains("binding = 9, std430) readonly buffer VeloSectionTimes"));
+            assertTrue(meshSource.contains("layout(location = 3) out float " + fade + "[];"));
+            assertTrue(meshSource.contains(fade + "[outputIndex] ="));
+            assertTrue(meshSource.contains("atomicOr(veloInvalidDraw, 1u)"));
+            assertTrue(meshSource.contains("i3 == i2 && i5 == i0"));
+            assertTrue(meshSource.contains("uvec3(vertexBase + 2u, vertexBase + 3u, vertexBase + 0u)"));
+            try (ShaderCompiler compiler = new ShaderCompiler()) {
+                ByteBuffer task = compiler.compileTask(VkMeshPipeline.taskShaderSource(), "vantaboost-terrain-task");
+                ByteBuffer mesh = compiler.compileMesh(meshSource, "vantaboost-terrain-mesh");
+                try {
+                    assertTrue(task.remaining() > 0, "task shader should produce SPIR-V");
+                    assertTrue(mesh.remaining() > 0, "mesh shader should produce SPIR-V");
+                } finally {
+                    MemoryUtil.memFree(task);
+                    MemoryUtil.memFree(mesh);
+                }
             }
         }
     }
@@ -211,33 +222,9 @@ class VkMeshShaderSourceTest {
     @Test
     void varyingsAddedByOtherModsCompileAndKeepTheSameLocations() {
         // The declarations and assignments Sodium Extra patches into Sodium's terrain shaders.
-        String vertex = """
-                #version 150
-                layout(std140) uniform ChunkData { vec4 value; };
-                in uvec2 a_Position;
-                in vec4 a_Color;
-                in uvec2 a_TexCoord;
-                in uvec4 a_LightAndData;
-                out vec4 v_Color;
-                out vec2 v_TexCoord;
-                out float v_PlanarDistance;
-                out vec2 v_SodiumExtraCylindricalDistance;
-                out vec2 v_FragDistance;
-                out float fadeFactor;
-                flat out uint v_Material;
-                void _vert_init() {}
-                void main() {
-                    _vert_init();
-                    v_PlanarDistance = 1.0;
-                    v_SodiumExtraCylindricalDistance = vec2(2.0);
-                    gl_Position = vec4(0.0);
-                    v_Color = vec4(1.0);
-                    v_TexCoord = vec2(0.0);
-                    v_FragDistance = vec2(0.0);
-                    fadeFactor = 1.0;
-                    v_Material = 0u;
-                }
-                """;
+        String vertex = MeshShaderSources.sectionTimesAsStorage(sodiumVertex("v_fadeFactor",
+                "out float v_PlanarDistance;\nout vec2 v_SodiumExtraCylindricalDistance;",
+                "v_PlanarDistance = 1.0; v_SodiumExtraCylindricalDistance = vec2(2.0);"));
         String fragment = """
                 #version 150
                 in vec4 v_Color;
@@ -249,12 +236,8 @@ class VkMeshShaderSourceTest {
                     fragColor = v_Color + vec4(v_TexCoord, v_PlanarDistance, v_SodiumExtraCylindricalDistance.x);
                 }
                 """;
-        String block = """
-                layout(push_constant) uniform VeloPush { vec3 u_RegionOffset; int u_CurrentTime; };
-                layout(std140) uniform VeloTerrain { mat4 u_ProjectionMatrix; };
-                """;
-        String mesh = VkMeshPipeline.meshShaderSource(vertex, block);
-        String normalized = VkMeshPipeline.fragmentShaderSource(vertex, fragment, block);
+        String mesh = VkMeshPipeline.meshShaderSource(vertex, SodiumTerrain.PUSH_BLOCK);
+        String normalized = VkMeshPipeline.fragmentShaderSource(vertex, fragment, SodiumTerrain.PUSH_BLOCK);
         assertTrue(mesh.contains("layout(location = 5) out float velo_v_PlanarDistance[];"));
         assertTrue(mesh.contains("layout(location = 6) out vec2 velo_v_SodiumExtraCylindricalDistance[];"));
         assertTrue(mesh.contains("veloEmitExtras(vertexBase + 3u);"));

@@ -1,6 +1,7 @@
 package dev.itsdropper.vantaboost.vulkan.mc;
 
 import net.caffeinemc.mods.sodium.client.gl.device.CommandList;
+import net.caffeinemc.mods.sodium.client.gl.buffer.GlBufferTarget;
 import net.caffeinemc.mods.sodium.client.gl.device.RenderDevice;
 import net.caffeinemc.mods.sodium.client.gl.functions.DeviceFunctions;
 import dev.itsdropper.vantaboost.vulkan.VkSodium;
@@ -43,5 +44,10 @@ public final class SodiumDevice implements RenderDevice {
 	@Override
 	public int getSubTexelPrecisionBits() {
 		return device.core.limits.subTexelPrecisionBits();
+	}
+
+	@Override
+	public void invalidateBufferBinding(GlBufferTarget target) {
+		// Sodium drops its cached GL binding here; command recording keeps none.
 	}
 }

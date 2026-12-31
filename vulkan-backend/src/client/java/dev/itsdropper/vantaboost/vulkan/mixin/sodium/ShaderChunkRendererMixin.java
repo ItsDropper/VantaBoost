@@ -1,5 +1,6 @@
 package dev.itsdropper.vantaboost.vulkan.mixin.sodium;
 
+import net.caffeinemc.mods.sodium.client.gl.buffer.GlTexelBuffer;
 import net.caffeinemc.mods.sodium.client.gl.device.CommandList;
 import net.caffeinemc.mods.sodium.client.gl.shader.GlProgram;
 import net.caffeinemc.mods.sodium.client.render.chunk.ShaderChunkRenderer;
@@ -7,6 +8,7 @@ import net.caffeinemc.mods.sodium.client.render.chunk.shader.ChunkShaderInterfac
 import net.caffeinemc.mods.sodium.client.render.chunk.terrain.TerrainRenderPass;
 import net.caffeinemc.mods.sodium.client.render.chunk.vertex.format.ChunkVertexType;
 import net.caffeinemc.mods.sodium.client.util.FogParameters;
+import com.mojang.blaze3d.buffers.GpuBufferSlice;
 import com.mojang.blaze3d.textures.GpuSampler;
 import dev.itsdropper.vantaboost.vulkan.VkBoot;
 import org.spongepowered.asm.mixin.Final;
@@ -28,12 +30,13 @@ public class ShaderChunkRendererMixin {
 	protected GlProgram<ChunkShaderInterface> activeProgram;
 
 	@Inject(method = "begin", at = @At("HEAD"), cancellable = true)
-	private void velo$beginVulkan(TerrainRenderPass pass, FogParameters fog, GpuSampler sampler, CallbackInfo ci) {
+	private void velo$beginVulkan(TerrainRenderPass pass, FogParameters fog, GpuSampler sampler,
+			GpuBufferSlice uniformData, GlTexelBuffer sectionTimeInfo, CallbackInfo ci) {
 		if (VkBoot.device() == null) {
 			return;
 		}
 		activeProgram = VkBoot.device().terrain().program(pass, vertexType);
-		activeProgram.getInterface().setupState(pass, fog, sampler);
+		activeProgram.getInterface().setupState(pass, fog, sampler, uniformData, sectionTimeInfo);
 		ci.cancel();
 	}
 

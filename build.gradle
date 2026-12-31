@@ -19,7 +19,7 @@ repositories {
 configurations.create("sodiumSmoke") { transitive = false }
 
 dependencies {
-    sodiumSmoke "maven.modrinth:sodium:" + providers.gradleProperty("sodiumVersion").getOrElse("mc26.1.2-0.8.11-fabric")
+    sodiumSmoke "maven.modrinth:sodium:" + providers.gradleProperty("sodiumVersion").getOrElse("mc26.1.2-0.9.4-fabric")
     minecraft "com.mojang:minecraft:${project.minecraft_version}"
 
     implementation "net.fabricmc:fabric-loader:${project.loader_version}"
@@ -48,6 +48,36 @@ loom {
     }
 }
 
+
+// Terrain drawn by the Vulkan backend next to Sodium: gradle runClientGameTest -PvantaboostWorldTest
+// (see .github/workflows/build.yml). Nothing here is part of a normal build.
+if (providers.gradleProperty("vantaboostWorldTest").isPresent()) {
+    fabricApi {
+        configureTests {
+            createSourceSet = true
+            modId = "vantaboost-world-test"
+            enableGameTests = false
+            enableClientGameTests = true
+            eula = false
+        }
+    }
+    dependencies {
+        implementation "net.fabricmc.fabric-api:fabric-api:0.155.2+26.1.2"
+        runtimeOnly "maven.modrinth:sodium:" + providers.gradleProperty("sodiumVersion").getOrElse("mc26.1.2-0.9.4-fabric")
+    }
+    tasks.matching { it.name == "runClientGameTest" }.configureEach {
+        dependsOn ":vulkan-backend:jar"
+        def backend = project(":vulkan-backend").tasks.named("jar")
+        doFirst {
+            jvmArgs "-Dfabric.addMods=" + backend.get().archiveFile.get().asFile.absolutePath
+        }
+        jvmArgs "-Dvantaboost.vulkan=true", "-Dvantaboost.vulkan.allowSoftware=true", "-Dvantaboost.vulkan.anyGpu=true",
+                "-Dvantaboost.vulkan.validate=sync"
+        if (providers.gradleProperty("vantaboostMeshPath").isPresent()) {
+            jvmArgs "-Dvantaboost.test.meshPath=true"
+        }
+    }
+}
 
 // Nest the Vulkan backend as its own Fabric mod in the distributable jar and the dev run directory.
 def vulkanBackendJar = project(":vulkan-backend").tasks.named("jar")

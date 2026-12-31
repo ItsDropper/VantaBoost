@@ -48,6 +48,18 @@ jobs:
         run: sudo apt-get update && sudo apt-get install -y xvfb libgl1-mesa-dri libglx-mesa0 mesa-vulkan-drivers libvulkan1
       - name: Smoke-test Vulkan backend with Sodium
         run: LIBGL_ALWAYS_SOFTWARE=1 timeout 300s gradle --no-daemon :runClient -PvantaboostCiSmokeSodiumVulkan=true
+      - name: Draw a world on Vulkan with Sodium (indexed and mesh paths)
+        run: |
+          sudo apt-get install -y vulkan-validationlayers
+          for run in "mc26.1.2-0.9.4-fabric:" "mc26.1.2-0.9.4-fabric:-PvantaboostMeshPath" "mc26.1.2-0.9.2-fabric:"; do
+            echo "::group::$run"
+            LIBGL_ALWAYS_SOFTWARE=1 timeout 600s xvfb-run -a -s "-screen 0 1280x720x24" gradle --no-daemon :runClientGameTest \
+              -PvantaboostWorldTest -PsodiumVersion="${run%%:*}" ${run#*:} 2>&1 | tee world.log
+            grep -q "BUILD SUCCESSFUL" world.log
+            grep -q "TERRAIN backend.*Vulkan" world.log
+            if grep -E "VUID-|SYNC-HAZARD|Validation Error" world.log; then exit 1; fi
+            echo "::endgroup::"
+          done
       - name: Smoke-test client mixin application
         run: LIBGL_ALWAYS_SOFTWARE=1 timeout 300s gradle --no-daemon :runClient -PvantaboostCiSmoke=true
       - name: Smoke-test default optimization mixin path

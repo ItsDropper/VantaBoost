@@ -16,8 +16,6 @@ final class SodiumTessellation implements GlTessellation {
 	/** Found once, not on every draw (SodiumTerrain). The region's chunk data can be a new buffer: kept with its key. */
 	SodiumCommands.Storage vertexStorage;
 	SodiumCommands.Storage indexStorage;
-	GlBuffer chunkData;
-	SodiumCommands.Storage chunkStorage;
 
 	SodiumTessellation(GlPrimitiveType type, TessellationBinding[] bindings) {
 		this.type = type;

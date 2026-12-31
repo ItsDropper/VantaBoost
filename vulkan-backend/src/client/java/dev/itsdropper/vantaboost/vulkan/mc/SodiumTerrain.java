@@ -1,12 +1,14 @@
 package dev.itsdropper.vantaboost.vulkan.mc;
 
-import java.nio.ByteBuffer;
-import java.nio.ByteOrder;
+import net.caffeinemc.mods.sodium.client.render.viewport.CameraTransform;
+import net.caffeinemc.mods.sodium.client.render.chunk.region.RenderRegion;
+import net.caffeinemc.mods.sodium.client.gl.buffer.GlTexelBuffer;
+import net.caffeinemc.mods.sodium.client.SodiumClientMod;
+import dev.itsdropper.vantaboost.vulkan.VkSodium;
+import com.mojang.blaze3d.buffers.GpuBufferSlice;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
-import java.util.HashMap;
 import java.util.IdentityHashMap;
-import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.regex.Matcher;
@@ -14,9 +16,7 @@ import java.util.regex.Pattern;
 
 import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.blaze3d.textures.FilterMode;
-import com.mojang.blaze3d.textures.GpuTextureView;
 import net.caffeinemc.mods.sodium.client.gl.attribute.GlVertexAttributeBinding;
-import net.caffeinemc.mods.sodium.client.gl.buffer.GlBuffer;
 import net.caffeinemc.mods.sodium.client.gl.device.MultiDrawBatch;
 import net.caffeinemc.mods.sodium.client.gl.shader.GlProgram;
 import net.caffeinemc.mods.sodium.client.gl.shader.ShaderConstants;
@@ -32,11 +32,8 @@ import net.caffeinemc.mods.sodium.client.util.FogParameters;
 import net.minecraft.client.Minecraft;
 import com.mojang.blaze3d.pipeline.RenderTarget;
 import com.mojang.blaze3d.textures.GpuSampler;
-import net.minecraft.client.TextureFilteringMethod;
 import net.minecraft.resources.Identifier;
 import dev.itsdropper.vantaboost.vulkan.core.VkCore;
-import org.joml.Matrix4f;
-import org.joml.Matrix4fc;
 import org.lwjgl.system.MemoryStack;
 import org.lwjgl.system.MemoryUtil;
 import org.lwjgl.vulkan.*;
@@ -51,47 +48,14 @@ import static org.lwjgl.vulkan.VK13.*;
  * per region.
  */
 public final class SodiumTerrain {
-
-	/**
-	 * A shader pack's terrain programs in place of Sodium's (the pack runtime on 26.1 sets it). Sources are Sodium-style
-	 * GLSL (Sodium's includes inlined, loose uniforms for its matrices) plus the pack's own blocks and samplers.
-	 */
-	public interface PackPrograms {
-		/**
-		 * {vertex, fragment} or {vertex, fragment, geometry} for this pass (the shadow pass's program when {@code shadow}), or null to keep Sodium's (in the
-		 * shadow pass: draw nothing). Asked again after {@link #overrideGeneration} changes.
-		 */
-		String[] sources(TerrainRenderPass pass, boolean shadow);
-
-		/**
-		 * Before a pass's draws: the colour targets to draw into ({@code color}/{@code depth} are Sodium's), or null to draw
-		 * Sodium's own way this time. In the shadow pass the depth target follows the colour targets (last element), and
-		 * null draws nothing. Called outside any render pass.
-		 */
-		GpuTextureView[] begin(TerrainRenderPass pass, GpuTextureView color, GpuTextureView depth, boolean shadow);
-
-		/** What the pack's program binds as {@code name}: {GpuTextureView, GpuSampler}, a GpuBuffer (uniform block), or null. */
-		Object binding(String name);
-
-		/** The pack's program for a pass couldn't be built: Sodium's is used from now on. */
-		void failed(TerrainRenderPass pass, Throwable t);
-	}
-
-	public static volatile PackPrograms override;
-	/**
-	 * Inside a shadow pass (render thread): Sodium's draws go to the targets {@link PackPrograms#begin} gives for the
-	 * shadow, with the shadow program - or nowhere.
-	 */
-	public static boolean shadowPass;
-	/** Bumped when {@link #override} or its sources change. */
-	public static volatile int overrideGeneration;
-
-	private static final String BLOCK = "VeloTerrain";
-	private static final int PUSH_BYTES = 16;
-	/** What a pipeline binding is fed with; anything else comes from the shader pack. */
-	private static final byte GLOBALS = 0, CHUNK_DATA = 1, BLOCK_TEXTURE = 2, LIGHT_TEXTURE = 3, OTHER = 4;
-	private static final Pattern LOOSE = Pattern.compile(
-			"(?m)^[ \\t]*uniform[ \\t]+(float|int|uint|bool|vec2|vec3|vec4|ivec2|ivec3|ivec4|mat3|mat4)[ \\t]+(\\w+)[ \\t]*;[^\\n]*$");
+	/** vec3 u_RegionOffset, int u_CurrentTime, uint u_RegionID. */
+	private static final int PUSH_BYTES = 20;
+	static final String PUSH_BLOCK = "layout(push_constant) uniform VeloPush { vec3 u_RegionOffset; int u_CurrentTime; uint u_RegionID; };";
+	/** What a pipeline binding is fed with. */
+	private static final byte GLOBALS = 0, SECTION_TIMES = 1, BLOCK_TEXTURE = 2, LIGHT_TEXTURE = 3;
+	/** The three uniforms Sodium sets per region; they become the push constant block. */
+	private static final Pattern REGION_UNIFORM = Pattern.compile(
+			"(?m)^[ \\t]*uniform[ \\t]+\\w+[ \\t]+(?:u_RegionOffset|u_CurrentTime|u_RegionID)[ \\t]*;[^\\n]*$");
 	private static final List<String> INPUTS = List.of("a_Position", "a_Color", "a_TexCoord", "a_LightAndData");
 
 	/** A program as Sodium sees it, holding our pipeline. */
@@ -121,14 +85,7 @@ public final class SodiumTerrain {
 		VkPipelines.Compiled pipeline;
 		/** {@link #GLOBALS} and so on, per binding of the pipeline: names are compared once, not on every draw. */
 		byte[] slots;
-		final Map<String, Integer> offsets = new HashMap<>();
-		ByteBuffer data;
 		final long push = MemoryUtil.nmemCalloc(1, PUSH_BYTES);
-		final Matrix4f projectionMatrix = new Matrix4f();
-		final Matrix4f modelViewMatrix = new Matrix4f();
-		boolean projectionSet;
-		boolean modelViewSet;
-		boolean dirty = true;
 		int vertexStride;
 		boolean meshVertexLayoutSupported;
 		String meshTaskSource;
@@ -143,68 +100,24 @@ public final class SodiumTerrain {
 		VkGpuTextureView depth;
 		VkRenderPassImpl.Texture blocks;
 		VkRenderPassImpl.Texture light;
-		GlBuffer chunkData;
-		/** The pack's programs for this pass ([0] camera, [1] shadow; null: none) and the sources' generations. */
-		final Terrain[] packs = new Terrain[2];
-		final int[] packGenerations = {-1, -1};
-		/** What this pass draws with now (set up by setupState; null: Sodium's way), its targets and (shadow) depth. */
-		Terrain drawPack;
-		VkGpuTextureView packDepth;
-		VkGpuTextureView[] packTargets;
-		VkGpuTextureView[] packExtra;
-		int packKey;
-		int[] packFormats;
+		/** Sodium's matrices, fog and atlas constants for this frame: its std140 u_Globals block. */
+		GpuBufferSlice globals;
+		/** When each section was built, 256 ints per region: what Sodium's GL path reads through a texel buffer. */
+		VkGpuBuffer sectionTimes;
 		TerrainRenderPass terrainPass;
 
 		@Override
-		public void setupState(TerrainRenderPass pass, FogParameters fog, GpuSampler blockSampler) {
+		public void setupState(TerrainRenderPass pass, FogParameters fog, GpuSampler blockSampler,
+				GpuBufferSlice uniformData, GlTexelBuffer sectionTimeInfo) {
 			RenderTarget target = pass.getTarget();
 			color = (VkGpuTextureView) target.getColorTextureView();
 			depth = (VkGpuTextureView) target.getDepthTextureView();
 			Minecraft client = Minecraft.getInstance();
-			GpuTextureView atlas = pass.getAtlas();
-			blocks = new VkRenderPassImpl.Texture((VkGpuTextureView) atlas, (VkGpuSampler) blockSampler);
+			blocks = new VkRenderPassImpl.Texture((VkGpuTextureView) pass.getAtlas(), (VkGpuSampler) blockSampler);
 			light = new VkRenderPassImpl.Texture((VkGpuTextureView) client.gameRenderer.levelLightmap(),
 					(VkGpuSampler) RenderSystem.getSamplerCache().getClampToEdge(FilterMode.LINEAR));
-
-			double width = atlas.getWidth(0);
-			double height = atlas.getHeight(0);
-			double subTexels = 1 << device.core.limits.subTexelPrecisionBits();
-			put2("u_TexCoordShrink", (float) (1.0 / 32768 - 1.0 / width / subTexels), (float) (1.0 / 32768 - 1.0 / height / subTexels));
-			put2("u_TexelSize", (float) (1.0 / width), (float) (1.0 / height));
-			put1("u_FadePeriodInv", (float) (1.0 / (client.options.chunkSectionFadeInTime().get() * 1000.0)));
-			putInt("u_UseRGSS", client.options.textureFiltering().get() == TextureFilteringMethod.RGSS ? 1 : 0);
-			put4("u_FogColor", fog.red(), fog.green(), fog.blue(), fog.alpha());
-			put2("u_EnvironmentFog", fog.environmentalStart(), fog.environmentalEnd());
-			put2("u_RenderFog", fog.renderStart(), fog.renderEnd());
-			packTargets = null;
-			packDepth = null;
-			drawPack = null;
-			PackPrograms o = override;
-			int slot = shadowPass ? 1 : 0;
-			Terrain pack = packs[slot];
-			if (pack != null && o != null) {
-				pack.setupState(pass, fog, blockSampler);
-				try {
-					GpuTextureView[] targets = o.begin(pass, color, depth, shadowPass);
-					int colors = targets == null ? 0 : shadowPass ? targets.length - 1 : targets.length;
-					if (colors > 0) {
-						packTargets = new VkGpuTextureView[colors];
-						packFormats = new int[colors];
-						for (int i = 0; i < colors; i++) {
-							packTargets[i] = (VkGpuTextureView) targets[i];
-							packFormats[i] = packTargets[i].texture().image.format();
-						}
-						packKey = colors > 1 ? VkPipelines.targetKey(packFormats) : packFormats[0];
-						packDepth = shadowPass ? (VkGpuTextureView) targets[colors] : null;
-						drawPack = pack;
-					}
-				} catch (RuntimeException e) {
-					packs[slot] = null;
-					device.stream.defer(pack::destroy);
-					o.failed(pass, e);
-				}
-			}
+			globals = uniformData;
+			sectionTimes = (VkGpuBuffer) VkSodium.texelSource(sectionTimeInfo.handle());
 		}
 
 		@Override
@@ -212,82 +125,12 @@ public final class SodiumTerrain {
 		}
 
 		@Override
-		public void setProjectionMatrix(Matrix4fc matrix) {
-			matrix("u_ProjectionMatrix", matrix);
-			projectionMatrix.set(matrix);
-			projectionSet = true;
-			if (drawPack != null) {
-				drawPack.setProjectionMatrix(matrix);
-			}
-		}
-
-		@Override
-		public void setModelViewMatrix(Matrix4fc matrix) {
-			matrix("u_ModelViewMatrix", matrix);
-			modelViewMatrix.set(matrix);
-			modelViewSet = true;
-			if (drawPack != null) {
-				drawPack.setModelViewMatrix(matrix);
-			}
-		}
-
-		@Override
-		public void setRegionOffset(float x, float y, float z) {
-			MemoryUtil.memPutFloat(push, x);
-			MemoryUtil.memPutFloat(push + 4, y);
-			MemoryUtil.memPutFloat(push + 8, z);
-			if (drawPack != null) {
-				drawPack.setRegionOffset(x, y, z);
-			}
-		}
-
-		@Override
-		public void setChunkData(GlBuffer buffer, int time) {
-			chunkData = buffer;
-			MemoryUtil.memPutInt(push + 12, time);
-			if (drawPack != null) {
-				drawPack.setChunkData(buffer, time);
-			}
-		}
-
-		private void matrix(String name, Matrix4fc matrix) {
-			Integer at = offsets.get(name);
-			if (at != null) {
-				matrix.get(at, data);
-				dirty = true;
-			}
-		}
-
-		private void put1(String name, float a) {
-			Integer at = offsets.get(name);
-			if (at != null) {
-				data.putFloat(at, a);
-				dirty = true;
-			}
-		}
-
-		private void putInt(String name, int a) {
-			Integer at = offsets.get(name);
-			if (at != null) {
-				data.putInt(at, a);
-				dirty = true;
-			}
-		}
-
-		private void put2(String name, float a, float b) {
-			Integer at = offsets.get(name);
-			if (at != null) {
-				data.putFloat(at, a).putFloat(at + 4, b);
-				dirty = true;
-			}
-		}
-
-		private void put4(String name, float a, float b, float c, float d) {
-			Integer at = offsets.get(name);
-			if (at != null) {
-				data.putFloat(at, a).putFloat(at + 4, b).putFloat(at + 8, c).putFloat(at + 12, d);
-				dirty = true;
-			}
+		public void setRegionData(CameraTransform camera, RenderRegion region) {
+			MemoryUtil.memPutFloat(push, (region.getOriginX() - camera.intX) - camera.fracX);
+			MemoryUtil.memPutFloat(push + 4, (region.getOriginY() - camera.intY) - camera.fracY);
+			MemoryUtil.memPutFloat(push + 8, (region.getOriginZ() - camera.intZ) - camera.fracZ);
+			MemoryUtil.memPutInt(push + 12, Math.toIntExact(System.currentTimeMillis() - region.getCreationTime()));
+			MemoryUtil.memPutInt(push + 16, region.getId());
 		}
 
 		void destroy() {
@@ -295,14 +138,7 @@ public final class SodiumTerrain {
 				meshPipeline.close();
 				meshPipeline = null;
 			}
-			for (int i = 0; i < packs.length; i++) {
-				if (packs[i] != null) {
-					packs[i].destroy();
-					packs[i] = null;
-				}
-			}
 			pipeline.destroy();
-			MemoryUtil.memFree(data);
 			MemoryUtil.nmemFree(push);
 		}
 	}
@@ -318,15 +154,11 @@ public final class SodiumTerrain {
 	private long boundVertexOffset;
 	private long boundIndex;
 	private long boundIndexOffset;
-	private long globalsBuffer;
-	private long globalsOffset;
-	private long globalsSubmission;
-	private Terrain globalsOwner;
-
 	/** Reusable pass-level mesh batch state. The hot path stores primitive source ranges, not per-region objects. */
 	private VkCommandBuffer pendingCommands;
 	private VkMeshPipeline pendingPipeline;
 	private long pendingGlobalsBuffer, pendingGlobalsOffset, pendingGlobalsRange;
+	private long pendingTimesBuffer, pendingTimesOffset, pendingTimesRange;
 	private VkRenderPassImpl.Texture pendingBlocks, pendingLight;
 	private VkGpuTextureView pendingColor, pendingDepth;
 	private long pendingRegionStagingAddress;
@@ -358,6 +190,7 @@ public final class SodiumTerrain {
 		pendingPipeline.draw(pendingCommands,
 				pendingGlobalsBuffer, pendingGlobalsOffset, pendingGlobalsRange,
 				pendingBlocks, pendingLight,
+				pendingTimesBuffer, pendingTimesOffset, pendingTimesRange,
 				drawTable.handle(), 0, drawTableBytes,
 				regionTable.handle(), 0, regionTableBytes,
 				regionAggregate.buffer, regionAggregate.offset, pendingRegionBytes,
@@ -406,14 +239,14 @@ public final class SodiumTerrain {
 			long at = upload.address;
 			MemoryUtil.memPutLong(at, entry.vertexAddress);
 			MemoryUtil.memPutLong(at + 8, entry.indexAddress);
-			MemoryUtil.memPutLong(at + 16, entry.chunkAddress);
+			MemoryUtil.memPutLong(at + 16, 0);
 			MemoryUtil.memPutFloat(at + 24, entry.x);
 			MemoryUtil.memPutFloat(at + 28, entry.y);
 			MemoryUtil.memPutFloat(at + 32, entry.z);
-			MemoryUtil.memPutInt(at + 36, 0);
+			MemoryUtil.memPutInt(at + 36, entry.regionId);
 			MemoryUtil.memPutLong(at + 40, entry.vertexSize);
 			MemoryUtil.memPutLong(at + 48, entry.indexSize);
-			MemoryUtil.memPutLong(at + 56, entry.chunkSize);
+			MemoryUtil.memPutLong(at + 56, 0);
 			device.stream.copyBuffer(upload.buffer, upload.offset, regionTable.handle(),
 					(long) entry.id * VkMeshPipeline.REGION_RECORD_BYTES, VkMeshPipeline.REGION_RECORD_BYTES);
 			entry.uploaded = true;
@@ -543,7 +376,7 @@ public final class SodiumTerrain {
 	private void queueMeshDraw(VkCommandBuffer commands, VkMeshPipeline pipeline,
 			long globalsBuffer, long globalsOffset, long globalsRange,
 			VkRenderPassImpl.Texture blocks, VkRenderPassImpl.Texture light,
-			int drawSlot, int regionId, int currentTime,
+			VkGpuBuffer times, int drawSlot, int regionId, int currentTime,
 			VkGpuTextureView color, VkGpuTextureView depth, int count) {
 		long maxStorage = device.core.limits.maxStorageBufferRange() & 0xFFFFFFFFL;
 		int taskGroups = VkMeshPipeline.taskGroupCount(count);
@@ -552,6 +385,7 @@ public final class SodiumTerrain {
 				&& pendingGlobalsBuffer == globalsBuffer && pendingGlobalsOffset == globalsOffset
 				&& pendingGlobalsRange == globalsRange && pendingBlocks == blocks && pendingLight == light
 				&& pendingColor == color && pendingDepth == depth
+				&& pendingTimesBuffer == times.handle() && pendingTimesOffset == times.offset() && pendingTimesRange == times.size()
 				&& pendingRegionBytes + (long) taskGroups * VkMeshPipeline.REGION_GROUP_RECORD_BYTES <= maxStorage;
 		if (pendingEntries != 0 && !compatible) flushMeshBatch();
 		if (pendingEntries == 0) {
@@ -564,6 +398,9 @@ public final class SodiumTerrain {
 			pendingLight = light;
 			pendingColor = color;
 			pendingDepth = depth;
+			pendingTimesBuffer = times.handle();
+			pendingTimesOffset = times.offset();
+			pendingTimesRange = times.size();
 		}
 		long requiredRegions = pendingRegionBytes + (long) taskGroups * VkMeshPipeline.REGION_GROUP_RECORD_BYTES;
 		if (requiredRegions > pendingRegionStagingCapacity) {
@@ -601,90 +438,17 @@ public final class SodiumTerrain {
 			programs.put(pass, program);
 		}
 		active = program.terrain;
-		updatePack(program.terrain, pass, vertexType);
+		program.terrain.terrainPass = pass;
 		return program;
 	}
 
-	/** Builds (or drops) the pack's program for this pass when the override or its sources changed. */
-	private void updatePack(Terrain terrain, TerrainRenderPass pass, ChunkVertexType vertexType) {
-		PackPrograms o = override;
-		int generation = overrideGeneration;
-		int slot = shadowPass ? 1 : 0;
-		terrain.terrainPass = pass;
-		if (terrain.packGenerations[slot] == generation) {
-			return;
-		}
-		terrain.packGenerations[slot] = generation;
-		if (terrain.packs[slot] != null) {
-			Terrain old = terrain.packs[slot];
-			terrain.packs[slot] = null;
-			device.stream.defer(old::destroy);
-		}
-		if (o == null) {
-			return;
-		}
-		try {
-			String[] sources = o.sources(pass, shadowPass);
-			if (sources != null) {
-				terrain.packs[slot] = compile(pass, vertexType, sources[0], sources.length > 2 ? sources[2] : null, sources[1],
-						shadowPass ? "shader pack shadow" : "shader pack terrain");
-			}
-		} catch (RuntimeException e) {
-			o.failed(pass, e);
-		}
-	}
-
 	private Terrain compile(TerrainRenderPass pass, ChunkVertexType vertexType) {
-		ShaderConstants constants = new ChunkShaderOptions(ChunkFogMode.SMOOTH, pass, vertexType).constants();
-		String vertex = source("blocks/block_layer_opaque.vsh", constants);
+		// Changing the fog shape in Sodium's options rebuilds its renderer, which drops these programs.
+		ShaderConstants constants = new ChunkShaderOptions(ChunkFogMode.SMOOTH, pass, vertexType,
+				SodiumClientMod.options().performance.useSphericalRenderFog).constants();
+		String vertex = MeshShaderSources.sectionTimesAsStorage(source("blocks/block_layer_opaque.vsh", constants));
 		String fragment = source("blocks/block_layer_opaque.fsh", constants);
-		return compile(pass, vertexType, vertex, null, fragment, "sodium terrain");
-	}
-
-	/** Sodium's include ("chunk_vertex.glsl", "chunk_matrices.glsl", ...) with Sodium's #version/#import lines left out. */
-	public static String include(String name) {
-		return ShaderLoader.getShaderSource(Identifier.fromNamespaceAndPath("sodium", "include/" + name)).lines()
-				.filter(l -> !l.startsWith("#version") && !l.startsWith("#import")).reduce("", (a, l) -> a + l + "\n");
-	}
-
-	private Terrain compile(TerrainRenderPass pass, ChunkVertexType vertexType, String vertex, String geometry, String fragment,
-			String label) {
-
-		// loose uniforms can't exist in Vulkan: the per-region ones become push constants, the rest one block
-		Map<String, String> members = new LinkedHashMap<>();
-		for (String source : geometry == null ? new String[] {vertex, fragment} : new String[] {vertex, geometry, fragment}) {
-			for (Matcher m = LOOSE.matcher(source); m.find(); ) {
-				if (!m.group(2).equals("u_RegionOffset") && !m.group(2).equals("u_CurrentTime")) {
-					members.putIfAbsent(m.group(2), m.group(1));
-				}
-			}
-		}
 		Terrain terrain = new Terrain();
-		StringBuilder block = new StringBuilder("layout(push_constant) uniform VeloPush { vec3 u_RegionOffset; int u_CurrentTime; };\n")
-				.append("layout(std140) uniform ").append(BLOCK).append(" {\n");
-		int size = 0;
-		for (Map.Entry<String, String> member : members.entrySet()) {
-			String type = member.getValue();
-			int align = switch (type) {
-				case "float", "int", "uint", "bool" -> 4;
-				case "vec2", "ivec2" -> 8;
-				default -> 16;
-			};
-			int bytes = switch (type) {
-				case "float", "int", "uint", "bool" -> 4;
-				case "vec2", "ivec2" -> 8;
-				case "vec3", "ivec3" -> 12;
-				case "mat3" -> 48;
-				case "mat4" -> 64;
-				default -> 16;
-			};
-			size = (size + align - 1) / align * align;
-			terrain.offsets.put(member.getKey(), size);
-			size += bytes;
-			block.append("    ").append(type).append(' ').append(member.getKey()).append(";\n");
-		}
-		block.append("};\n");
-		terrain.data = MemoryUtil.memCalloc((size + 15) / 16 * 16);
 
 		List<VkPipelines.Attribute> attributes = new ArrayList<>();
 		GlVertexAttributeBinding[] bindings = vertexType.getVertexFormat().getShaderBindings();
@@ -693,24 +457,24 @@ public final class SodiumTerrain {
 		for (GlVertexAttributeBinding binding : bindings) {
 			attributes.add(new VkPipelines.Attribute(binding.getIndex(), format(binding), binding.getPointer()));
 		}
-		terrain.pipeline = device.pipelines.custom(pass.getPipeline(), declare(vertex, block.toString()),
-				geometry == null ? null : declare(geometry, block.toString()), declare(fragment, block.toString()), INPUTS, attributes.toArray(VkPipelines.Attribute[]::new), stride, PUSH_BYTES,
-				label);
+		terrain.pipeline = device.pipelines.custom(pass.getPipeline(), declare(vertex, PUSH_BLOCK + "\n"),
+				declare(fragment, PUSH_BLOCK + "\n"), INPUTS, attributes.toArray(VkPipelines.Attribute[]::new), stride, PUSH_BYTES,
+				"sodium terrain");
 		terrain.meshVertexLayoutSupported = supportsMeshVertexLayout(vertexType);
-		if (geometry == null && terrain.meshVertexLayoutSupported) {
+		if (terrain.meshVertexLayoutSupported) {
 			terrain.meshTaskSource = VkMeshPipeline.taskShaderSource();
-			terrain.meshVertexSource = VkMeshPipeline.meshShaderSource(vertex, block.toString());
-			terrain.meshFragmentSource = VkMeshPipeline.fragmentShaderSource(vertex, fragment, block.toString());
+			terrain.meshVertexSource = VkMeshPipeline.meshShaderSource(vertex, PUSH_BLOCK);
+			terrain.meshFragmentSource = VkMeshPipeline.fragmentShaderSource(vertex, fragment, PUSH_BLOCK);
 		}
 		VkPipelines.Binding[] declared = terrain.pipeline.bindings;
 		terrain.slots = new byte[declared.length];
 		for (int i = 0; i < declared.length; i++) {
 			terrain.slots[i] = switch (declared[i].name()) {
-				case BLOCK -> GLOBALS;
-				case "ChunkData" -> CHUNK_DATA;
+				case "u_Globals" -> GLOBALS;
+				case MeshShaderSources.SECTION_TIMES_BLOCK -> SECTION_TIMES;
 				case "u_BlockTex" -> BLOCK_TEXTURE;
 				case "u_LightTex" -> LIGHT_TEXTURE;
-				default -> OTHER;
+				default -> throw new IllegalStateException("Unexpected binding in Sodium's terrain shader: " + declared[i].name());
 			};
 		}
 		return terrain;
@@ -720,9 +484,9 @@ public final class SodiumTerrain {
 		return ShaderParser.parseShader(ShaderLoader.getShaderSource(Identifier.fromNamespaceAndPath("sodium", name)), constants).src();
 	}
 
-	/** Takes the loose declarations out and puts the blocks after the #version and #define lines. */
+	/** Takes the region uniforms out and puts their block after the #version and #define lines. */
 	private static String declare(String source, String block) {
-		String body = LOOSE.matcher(source).replaceAll("");
+		String body = REGION_UNIFORM.matcher(source).replaceAll("");
 		Matcher main = Pattern.compile("(?m)^[ \\t]*(?:precision|in|out|uniform|layout|const|struct|vec\\d|uvec\\d|uint|float|void|bool)\\b").matcher(body);
 		int at = main.find() ? main.start() : body.length();
 		return body.substring(0, at) + block + body.substring(at);
@@ -793,17 +557,15 @@ public final class SodiumTerrain {
 	}
 
 	private String meshPathFallbackReason(Terrain terrain, SodiumTessellation tessellation,
-			SodiumCommands.Storage chunkStorage, long vertexAddress, long indexAddress, long chunkAddress,
+			long vertexAddress, long indexAddress,
 			long elementCounts, long elementPointers, int indexShift, GlIndexType indexType,
-			int count, PackPrograms packOverride, VkGpuTextureView[] extra) {
-		if (shadowPass) return "shadow_pass_uses_pack_path";
-		if (packOverride != null || terrain.drawPack != null || extra != null) return "shader_pack_or_extra_targets";
+			int count) {
 		if (!VantaBoostSettings.gpuMeshPath()) return "gpu_mesh_path_disabled";
 		if (!device.core.meshShader) return "mesh_shader_feature_unavailable";
 		if (!device.core.taskShader) return "task_shader_feature_unavailable";
 		if (!device.core.meshShaderLimitsSupported) return "mesh_shader_device_limits_unsupported";
 		if (!device.core.bufferDeviceAddress) return "buffer_device_address_unavailable";
-		if (vertexAddress == 0 || indexAddress == 0 || chunkAddress == 0) return "zero_device_address";
+		if (vertexAddress == 0 || indexAddress == 0) return "zero_device_address";
 		if (terrain.vertexStride != 20) return "unsupported_vertex_stride_" + terrain.vertexStride;
 		if (!terrain.meshVertexLayoutSupported) return "unsupported_compact_vertex_layout";
 		// The mesh fetch reads uint32 indices and expands complete Sodium quads.
@@ -811,16 +573,14 @@ public final class SodiumTerrain {
 		if (!meshBatchHasQuadAlignedDraws(elementCounts, elementPointers, indexShift, count)) {
 			return "mesh_index_data_not_quad_aligned";
 		}
-		if (!terrain.projectionSet || !terrain.modelViewSet) return "terrain_matrices_not_ready";
 		if (terrain.meshTaskSource == null || terrain.meshVertexSource == null) return "mesh_shader_source_missing";
-		if (chunkStorage == null || chunkStorage.size < 1024) return "chunk_data_storage_too_small";
 		if (!meshBatchWithinMeshDispatchLimits(terrain, elementCounts, count)) return "mesh_dispatch_limit_exceeded";
 		return null;
 	}
 
 	private VkCommandBuffer beginTerrainRendering(VkStream stream, VkGpuTextureView color,
-			VkGpuTextureView[] extra, VkGpuTextureView depth) {
-		VkCommandBuffer commands = stream.beginRendering(color, extra, depth, false, 0, false, 1f);
+			VkGpuTextureView depth) {
+		VkCommandBuffer commands = stream.beginRendering(color, null, depth, false, 0, false, 1f);
 		if (epoch != stream.epoch || stream.boundBy != this) {
 			epoch = stream.epoch;
 			stream.boundBy = this;
@@ -849,51 +609,18 @@ public final class SodiumTerrain {
 		VkStream stream = device.stream;
 		VkGpuTextureView color = terrain.color;
 		VkGpuTextureView depth = terrain.depth;
-		VkGpuTextureView[] extra = null;
-		int colorKey;
-		int[] formats = null;
-		PackPrograms packOverride = override;
-		if (shadowPass && (terrain.drawPack == null || !terrain.drawPack.pipeline.valid || packOverride == null)) {
-			return; // a shadow pass without the pack's shadow program draws nothing
-		}
-		if (terrain.drawPack != null && terrain.packTargets != null && terrain.drawPack.pipeline.valid && packOverride != null) {
-			VkGpuTextureView[] targets = terrain.packTargets;
-			color = targets[0];
-			if (terrain.packDepth != null) {
-				depth = terrain.packDepth;
-			}
-			extra = targets.length > 1 ? (terrain.packExtra != null && terrain.packExtra.length == targets.length - 1
-					&& sameViews(terrain.packExtra, targets) ? terrain.packExtra
-					: (terrain.packExtra = java.util.Arrays.copyOfRange(targets, 1, targets.length))) : null;
-			colorKey = terrain.packKey;
-			formats = targets.length > 1 ? terrain.packFormats : null;
-			terrain = terrain.drawPack;
-		} else {
-			packOverride = null;
-			colorKey = color.texture().image.format();
-		}
-		if (extra != null) flushMeshBatch();
-		else flushMeshBatchUnlessTarget(color, depth);
-		VkCommandBuffer commands = beginTerrainRendering(stream, color, extra, depth);
+		flushMeshBatchUnlessTarget(color, depth);
+		VkCommandBuffer commands = beginTerrainRendering(stream, color, depth);
 		stream.statDraws++;
-		long pipeline = terrain.pipeline.variant(colorKey, formats, depth == null ? 0 : depth.texture().image.format());
-		if (terrain.dirty || globalsOwner != terrain || globalsSubmission != stream.serial()) {
-			int size = terrain.data.capacity();
-			VkStream.Slice slice = stream.allocateForGpu(size);
-			MemoryUtil.memCopy(MemoryUtil.memAddress(terrain.data, 0), slice.address, size);
-			globalsBuffer = slice.buffer;
-			globalsOffset = slice.offset;
-			globalsSubmission = stream.serial();
-			globalsOwner = terrain;
-			terrain.dirty = false;
-		}
+		long pipeline = terrain.pipeline.variant(color.texture().image.format(), null,
+				depth == null ? 0 : depth.texture().image.format());
+		VkGpuBuffer globals = (VkGpuBuffer) terrain.globals.buffer();
+		long globalsBuffer = globals.handle();
+		long globalsOffset = globals.offset() + terrain.globals.offset();
+		long globalsRange = terrain.globals.length();
+		VkGpuBuffer times = terrain.sectionTimes;
 
 		// Resolve stable geometry residency for the GPU mesh path, but do not bind conventional graphics state yet.
-		SodiumCommands.Storage chunkStorage = tessellation.chunkStorage;
-		if (terrain.chunkData != null && tessellation.chunkData != terrain.chunkData) {
-			tessellation.chunkData = terrain.chunkData;
-			tessellation.chunkStorage = chunkStorage = commandList.storage(terrain.chunkData);
-		}
 		SodiumCommands.Storage vertexStorage = tessellation.vertexStorage;
 		if (vertexStorage == null) {
 			tessellation.vertexStorage = vertexStorage = commandList.storage(tessellation.vertices);
@@ -907,35 +634,28 @@ public final class SodiumTerrain {
 		long indices = commandList.handle(indexStorage);
 		long indexOffset = SodiumCommands.offset(indexStorage);
 
-		long chunkBuffer = chunkStorage == null ? 0 : commandList.handle(chunkStorage);
-		long chunkOffset = chunkStorage == null ? 0 : SodiumCommands.offset(chunkStorage);
-		long chunkSize = chunkStorage == null ? 0 : chunkStorage.size;
 		long vertexAddress = commandList.deviceAddress(vertexStorage);
 		long indexAddress = commandList.deviceAddress(indexStorage);
-		long chunkAddress = commandList.deviceAddress(chunkStorage);
 
 		// The fallback uses Sodium's indexed indirect format; the mesh path needs only its compact draw table.
 		int shift = Integer.numberOfTrailingZeros(indexType.getStride());
 		long elementCounts = batch.pElementCount;
 		long elementPointers = batch.pElementPointer;
 		long baseVertices = batch.pBaseVertex;
-		String meshFallbackReason = meshPathFallbackReason(terrain, tessellation, chunkStorage,
-				vertexAddress, indexAddress, chunkAddress, elementCounts, elementPointers, shift, indexType,
-				count, packOverride, extra);
+		String meshFallbackReason = meshPathFallbackReason(terrain, tessellation,
+				vertexAddress, indexAddress, elementCounts, elementPointers, shift, indexType, count);
 		if (meshFallbackReason == null) {
 			TerrainRegionRegistry.Entry region = regions.upsert(tessellation,
 					MemoryUtil.memGetFloat(terrain.push), MemoryUtil.memGetFloat(terrain.push + 4),
 					MemoryUtil.memGetFloat(terrain.push + 8),
 					vertices, vertexOffset, vertexStorage.size, vertexAddress,
 					indices, indexOffset, indexStorage.size, indexAddress,
-					chunkBuffer, chunkOffset, chunkSize, chunkAddress,
+					MemoryUtil.memGetInt(terrain.push + 16),
 					this::retireRegion);
 			if (!ensureRegionTable(region)) {
 				meshFallbackReason = "region_table_capacity_exceeded";
 			} else if (count > VkMeshPipeline.MAX_DRAWS_PER_REGION) {
 				meshFallbackReason = "draws_per_region_limit_exceeded";
-			} else if (terrain.data.capacity() > device.maxUniformRange) {
-				meshFallbackReason = "terrain_uniform_range_exceeded";
 			} else {
 				int drawSlot = persistentDrawSlot(region, count, elementCounts, elementPointers, baseVertices, shift);
 				int currentTime = MemoryUtil.memGetInt(terrain.push + 12);
@@ -962,10 +682,10 @@ public final class SodiumTerrain {
 				}
 				if (terrain.meshPipeline != null) {
 					if (drawSlot >= 0) {
-						if (!stream.isRendering()) commands = beginTerrainRendering(stream, color, extra, depth);
+						if (!stream.isRendering()) commands = beginTerrainRendering(stream, color, depth);
 						queueMeshDraw(commands, terrain.meshPipeline,
-								globalsBuffer, globalsOffset, terrain.data.capacity(),
-								terrain.blocks, terrain.light, drawSlot, region.id, currentTime,
+								globalsBuffer, globalsOffset, globalsRange,
+								terrain.blocks, terrain.light, times, drawSlot, region.id, currentTime,
 								color, depth, count);
 						TerrainDiagnostics.record("gpu_mesh", "mesh_path_active", count);
 						return;
@@ -977,7 +697,7 @@ public final class SodiumTerrain {
 			}
 		}
 		// Table growth and uploads use transfer commands; resume dynamic rendering before graphics work.
-		if (!stream.isRendering()) commands = beginTerrainRendering(stream, color, extra, depth);
+		if (!stream.isRendering()) commands = beginTerrainRendering(stream, color, depth);
 		TerrainDiagnostics.record("indexed", meshFallbackReason == null ? "indexed_path_selected" : meshFallbackReason, count);
 		// A pending mesh batch must be recorded first: its pipeline layout would disturb the descriptors
 		// and push constants bound below.
@@ -990,39 +710,10 @@ public final class SodiumTerrain {
 		for (int i = 0; i < bindings.length; i++) {
 			long at = descriptors + (long) i * VkPipelines.DESCRIPTOR_STRIDE;
 			switch (terrain.slots[i]) {
-				case GLOBALS -> buffer(at, globalsBuffer, globalsOffset, terrain.data.capacity());
-				case CHUNK_DATA -> {
-					if (tessellation.chunkData != terrain.chunkData) {
-						tessellation.chunkData = terrain.chunkData;
-						tessellation.chunkStorage = chunkStorage = commandList.storage(terrain.chunkData);
-					}
-					buffer(at, commandList.handle(chunkStorage), SodiumCommands.offset(chunkStorage),
-							Math.min(device.maxUniformRange, chunkStorage.size));
-				}
+				case GLOBALS -> buffer(at, globalsBuffer, globalsOffset, globalsRange);
+				case SECTION_TIMES -> buffer(at, times.handle(), times.offset(), times.size());
 				case BLOCK_TEXTURE -> texture(at, terrain.blocks);
-				case LIGHT_TEXTURE -> texture(at, terrain.light);
-				default -> {
-					Object bound = packOverride == null ? null : packOverride.binding(bindings[i].name());
-					VkPipelines.Kind kind = bindings[i].kind();
-					if (bound instanceof Object[] pair && kind == VkPipelines.Kind.SAMPLER) {
-						texture(at, new VkRenderPassImpl.Texture((VkGpuTextureView) pair[0], (VkGpuSampler) pair[1]));
-					} else if (bound instanceof Object[] pair && kind == VkPipelines.Kind.STORAGE_IMAGE) {
-						buffer(at, 0, ((VkGpuTextureView) pair[0]).sampled, VK_IMAGE_LAYOUT_GENERAL);
-					} else if (bound instanceof VkGpuBuffer ubo && kind == VkPipelines.Kind.UNIFORM) {
-						buffer(at, ubo.handle(), ubo.offset(), Math.min(device.maxUniformRange, ubo.size()));
-					} else if (bound instanceof VkGpuBuffer ssbo && kind == VkPipelines.Kind.STORAGE_BUFFER) {
-						buffer(at, ssbo.handle(), ssbo.offset(), ssbo.size());
-					} else if (kind == VkPipelines.Kind.SAMPLER) {
-						texture(at, bindings[i].volume() ? device.blankVolume : bindings[i].cube() ? device.blankCube : device.blank);
-					} else if (kind == VkPipelines.Kind.STORAGE_IMAGE) {
-						buffer(at, 0, device.blankStorage.sampled, VK_IMAGE_LAYOUT_GENERAL);
-					} else if (kind == VkPipelines.Kind.STORAGE_BUFFER) {
-						VkGpuBuffer zero = (VkGpuBuffer) device.zeroUniform.buffer();
-						buffer(at, zero.handle(), zero.offset() + device.zeroUniform.offset(), device.zeroUniform.length());
-					} else {
-						buffer(at, ((VkGpuBuffer) device.zeroUniform.buffer()).handle(), 0, device.maxUniformRange);
-					}
-				}
+				default -> texture(at, terrain.light);
 			}
 		}
 		vkCmdPushDescriptorSetWithTemplateKHR(commands, terrain.pipeline.template, terrain.pipeline.layout, 0, descriptors);
@@ -1060,15 +751,6 @@ public final class SodiumTerrain {
 		}
 	}
 
-	/** Whether {@code extra} holds targets 1.. (the array object stays the same while they do: the rendering instance continues). */
-	private static boolean sameViews(VkGpuTextureView[] extra, VkGpuTextureView[] targets) {
-		for (int i = 0; i < extra.length; i++) {
-			if (extra[i] != targets[i + 1]) {
-				return false;
-			}
-		}
-		return true;
-	}
 
 	private static void buffer(long at, long buffer, long offset, long range) {
 		MemoryUtil.memPutLong(at, buffer);
