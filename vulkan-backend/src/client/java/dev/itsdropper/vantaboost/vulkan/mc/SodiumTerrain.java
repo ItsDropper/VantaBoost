@@ -444,8 +444,7 @@ public final class SodiumTerrain {
 
 	private Terrain compile(TerrainRenderPass pass, ChunkVertexType vertexType) {
 		// Changing the fog shape in Sodium's options rebuilds its renderer, which drops these programs.
-		ShaderConstants constants = new ChunkShaderOptions(ChunkFogMode.SMOOTH, pass, vertexType,
-				SodiumClientMod.options().performance.useSphericalRenderFog).constants();
+		ShaderConstants constants = chunkOptions(pass, vertexType).constants();
 		String vertex = MeshShaderSources.sectionTimesAsStorage(source("blocks/block_layer_opaque.vsh", constants));
 		String fragment = source("blocks/block_layer_opaque.fsh", constants);
 		Terrain terrain = new Terrain();
@@ -804,5 +803,24 @@ public final class SodiumTerrain {
 		nextDrawSlot = 0;
 		freeDrawSlots.clear();
 		MemoryUtil.nmemFree(descriptors);
+	}
+
+	/** Sodium 0.9.4 added the spherical fog choice to these options; 0.9.2 has no such argument or setting. */
+	private static ChunkShaderOptions chunkOptions(TerrainRenderPass pass, ChunkVertexType vertexType) {
+		try {
+			for (var constructor : ChunkShaderOptions.class.getConstructors()) {
+				if (constructor.getParameterCount() == 3) {
+					return (ChunkShaderOptions) constructor.newInstance(ChunkFogMode.SMOOTH, pass, vertexType);
+				}
+				if (constructor.getParameterCount() == 4) {
+					Object performance = SodiumClientMod.options().performance;
+					boolean spherical = performance.getClass().getField("useSphericalRenderFog").getBoolean(performance);
+					return (ChunkShaderOptions) constructor.newInstance(ChunkFogMode.SMOOTH, pass, vertexType, spherical);
+				}
+			}
+			throw new IllegalStateException("Unknown Sodium chunk shader options");
+		} catch (ReflectiveOperationException error) {
+			throw new IllegalStateException("Sodium's chunk shader options could not be built", error);
+		}
 	}
 }
