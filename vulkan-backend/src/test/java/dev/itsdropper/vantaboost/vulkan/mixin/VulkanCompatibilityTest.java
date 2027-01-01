@@ -59,13 +59,15 @@ class VulkanCompatibilityTest {
 
     @Test
     void keepsOpenGlForUnsupportedSodiumVersions() {
-        assertFalse(VulkanCompatibility.isBackendAllowed(false, "0.9.0"));
+        assertFalse(VulkanCompatibility.isBackendAllowed(false, "0.8.11+mc26.1.2"));
+        assertFalse(VulkanCompatibility.isBackendAllowed(false, "0.9.1"));
     }
 
     @Test
     void allowsTheSodiumVersionTheAdapterIsBuiltAgainst() {
-        assertTrue(VulkanCompatibility.isBackendAllowed(false, "0.8.11+mc26.1.2"));
-        assertFalse(VulkanCompatibility.isBackendAllowed(true, "0.8.11+mc26.1.2"));
+        assertTrue(VulkanCompatibility.isBackendAllowed(false, "0.9.4+mc26.1.2"));
+        assertTrue(VulkanCompatibility.isBackendAllowed(false, "0.9.2+mc26.1.2"));
+        assertFalse(VulkanCompatibility.isBackendAllowed(true, "0.9.4+mc26.1.2"));
     }
 
     @Test

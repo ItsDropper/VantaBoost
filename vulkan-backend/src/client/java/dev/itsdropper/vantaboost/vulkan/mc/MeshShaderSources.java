@@ -13,7 +13,30 @@ final class MeshShaderSources {
 
 	/** Sodium's own varyings. Their locations are fixed and shared by the mesh and fragment stages. */
 	private static final java.util.Map<String, Integer> SODIUM_VARYINGS = java.util.Map.of(
-			"v_Color", 0, "v_TexCoord", 1, "v_FragDistance", 2, "fadeFactor", 3, "v_Material", 4);
+			"v_Color", 0, "v_TexCoord", 1, "v_FragDistance", 2, "fadeFactor", 3, "v_fadeFactor", 3, "v_Material", 4);
+	/** Sodium 0.9.2 calls location 3 fadeFactor, 0.9.4 v_fadeFactor, so there are five locations, not six names. */
+	private static final int SODIUM_LOCATIONS = 5;
+
+	static final String SECTION_TIMES_BLOCK = "VeloSectionTimes";
+	private static final Pattern TIMES_SAMPLER = Pattern.compile(
+			"(?m)^[ \\t]*uniform[ \\t]+isamplerBuffer[ \\t]+u_SectionTimeInfo[ \\t]*;[^\\n]*$");
+	private static final Pattern TIMES_FETCH = Pattern.compile(
+			"texelFetch\\(\\s*u_SectionTimeInfo\\s*,(.*?)\\)\\.r\\b");
+
+	/**
+	 * Sodium reads section build times through a texel buffer. A storage buffer holds the same ints and needs no
+	 * buffer view, and its size is not limited by maxTexelBufferElements.
+	 */
+	static String sectionTimesAsStorage(String vertexSource) {
+		java.util.regex.Matcher sampler = TIMES_SAMPLER.matcher(vertexSource);
+		if (!sampler.find()) throw new IllegalStateException("Sodium's terrain shader no longer declares u_SectionTimeInfo");
+		String source = sampler.replaceFirst("layout(std430) readonly buffer " + SECTION_TIMES_BLOCK + " { int velo_sectionTimes[]; };");
+		source = TIMES_FETCH.matcher(source).replaceAll("velo_sectionTimes[$1]");
+		if (source.contains("u_SectionTimeInfo")) {
+			throw new IllegalStateException("Sodium's terrain shader reads u_SectionTimeInfo in an unknown way");
+		}
+		return source;
+	}
 
 	/** A scalar or vector vertex output. Other mods patch extra ones into Sodium's terrain shader. */
 	private static final Pattern VERTEX_OUTPUT = Pattern.compile(
@@ -26,7 +49,7 @@ final class MeshShaderSources {
 		java.util.regex.Matcher output = VERTEX_OUTPUT.matcher(vertexSource);
 		while (output.find()) {
 			String name = output.group(3);
-			if (!SODIUM_VARYINGS.containsKey(name)) extras.putIfAbsent(name, SODIUM_VARYINGS.size() + extras.size());
+			if (!SODIUM_VARYINGS.containsKey(name)) extras.putIfAbsent(name, SODIUM_LOCATIONS + extras.size());
 		}
 		return extras;
 	}
@@ -71,14 +94,14 @@ final class MeshShaderSources {
 			struct RegionCommand {
 				uint64_t vertexAddress;
 				uint64_t indexAddress;
-				uint64_t chunkAddress;
+				uint64_t unused0;
 				float regionX;
 				float regionY;
 				float regionZ;
-				uint reserved;
+				uint regionId;
 				uint64_t vertexSize;
 				uint64_t indexSize;
-				uint64_t chunkSize;
+				uint64_t unused1;
 			};
 			struct RegionGroupCommand { uint regionIndex; uint firstDrawAndCount; int currentTime; };
 			layout(set = 0, binding = 6, std430) readonly buffer DrawData { DrawCommand drawCommands[]; };
@@ -124,9 +147,8 @@ final class MeshShaderSources {
 					region = regionCommands[veloRegionIndex];
 					uint64_t indexEnd = uint64_t(command.firstIndex) + uint64_t(command.indexCount);
 					visible = command.indexCount >= 6u && (command.indexCount % 6u) == 0u
-							&& region.vertexAddress != 0ul && region.indexAddress != 0ul && region.chunkAddress != 0ul
-							&& region.vertexSize >= 20ul && region.indexSize >= 4ul && region.chunkSize >= 1024ul
-							&& (region.chunkAddress & 15ul) == 0ul
+							&& region.vertexAddress != 0ul && region.indexAddress != 0ul
+							&& region.vertexSize >= 20ul && region.indexSize >= 4ul
 							&& (region.vertexAddress & 3ul) == 0ul && (region.indexAddress & 3ul) == 0ul
 							&& indexEnd <= region.indexSize / 4ul;
 				}
@@ -158,13 +180,9 @@ final class MeshShaderSources {
 			}
 			""";
 	}
-	static String meshShaderSource(String vertexSource, String block) {
-		ChunkReference chunk = addressChunkData(vertexSource);
-		if (chunk == null) return null;
-		String meshBlock = block.replace(
-				"layout(push_constant) uniform VeloPush { vec3 u_RegionOffset; int u_CurrentTime; };",
-				"layout(push_constant) uniform VeloPush { uint taskGroupBase; } veloPush;");
-		String source = declare(chunk.source(), meshBlock)
+	static String meshShaderSource(String vertexSource, String pushBlock) {
+		if (!vertexSource.contains(SECTION_TIMES_BLOCK) || !vertexSource.contains("uniform u_Globals")) return null;
+		String source = declare(vertexSource, "layout(push_constant) uniform VeloPush { uint taskGroupBase; } veloPush;")
 				.replaceFirst("(?m)^#version[^\\r\\n]*\\R?", "")
 				.replace("in uvec2 a_Position;", "uvec2 a_Position;")
 				.replace("in vec4 a_Color;", "vec4 a_Color;")
@@ -174,10 +192,13 @@ final class MeshShaderSources {
 				.replace("out vec2 v_TexCoord;", "layout(location = 1) out vec2 v_TexCoord[];")
 				.replace("out vec2 v_FragDistance;", "layout(location = 2) out vec2 v_FragDistance[];")
 				.replace("out float fadeFactor;", "layout(location = 3) out float fadeFactor[];")
+				.replace("out float v_fadeFactor;", "layout(location = 3) out float v_fadeFactor[];")
 				.replace("flat out uint v_Material;", "layout(location = 4) flat out uint v_Material[];")
 				.replace("uniform sampler2D u_LightTex;", "layout(set = 0, binding = 3) uniform sampler2D u_LightTex;")
-				.replace("layout(std140) uniform VeloTerrain", "layout(set = 0, binding = 0, std140) uniform VeloTerrain")
-				.replace("void main() {", "void processVertex(uint vertexIndex, uint outputIndex, DrawCommand draw, RegionCommand drawRegion, VertexData vertices, ChunkDataRef chunkData) {");
+				.replace("layout(std140) uniform u_Globals", "layout(set = 0, binding = 0, std140) uniform u_Globals")
+				.replace("layout(std430) readonly buffer " + SECTION_TIMES_BLOCK,
+						"layout(set = 0, binding = 9, std430) readonly buffer " + SECTION_TIMES_BLOCK)
+				.replace("void main() {", "void processVertex(uint vertexIndex, uint outputIndex, DrawCommand draw, RegionCommand drawRegion, VertexData vertices) {");
 		String decode = """
 			uint wordOffset = vertexIndex * 5u;
 			a_Position = uvec2(vertices.vertexWords[wordOffset], vertices.vertexWords[wordOffset + 1u]);
@@ -195,7 +216,7 @@ final class MeshShaderSources {
 				.replace("v_Color =", "v_Color[outputIndex] =")
 				.replace("v_TexCoord =", "v_TexCoord[outputIndex] =")
 				.replace("v_FragDistance =", "v_FragDistance[outputIndex] =")
-				.replace("fadeFactor =", "fadeFactor[outputIndex] =")
+				.replaceAll("\\b(v_fadeFactor|fadeFactor) =", "$1[outputIndex] =")
 				.replace("v_Material =", "v_Material[outputIndex] =");
 		source = arrayExtraOutputs(source, extraVaryings(vertexSource));
 		String declarations = """
@@ -213,20 +234,19 @@ final class MeshShaderSources {
 			struct RegionCommand {
 				uint64_t vertexAddress;
 				uint64_t indexAddress;
-				uint64_t chunkAddress;
+				uint64_t unused0;
 				float regionX;
 				float regionY;
 				float regionZ;
-				uint reserved;
+				uint regionId;
 				uint64_t vertexSize;
 				uint64_t indexSize;
-				uint64_t chunkSize;
+				uint64_t unused1;
 			};
 			layout(set = 0, binding = 6, std430) readonly buffer DrawData { DrawCommand drawCommands[]; };
 			layout(set = 0, binding = 7, std430) readonly buffer RegionData { RegionCommand regionCommands[]; };
 			layout(buffer_reference, std430, buffer_reference_align = 4) readonly buffer VertexData { uint vertexWords[]; };
 			layout(buffer_reference, std430, buffer_reference_align = 4) readonly buffer IndexData { uint indexWords[]; };
-			%CHUNK_DECL%
 			struct VeloTaskPayload {
 				uint drawIndices[32];
 				uint meshGroupOffsets[33];
@@ -238,7 +258,7 @@ final class MeshShaderSources {
 			shared uint veloInvalidDraw;
 			#define u_RegionOffset vec3(drawRegion.regionX, drawRegion.regionY, drawRegion.regionZ)
 			#define u_CurrentTime veloPayload.currentTime
-			%CHUNK_MACROS%
+			#define u_RegionID drawRegion.regionId
 			""";
 		String main = """
 			void main() {
@@ -260,8 +280,7 @@ final class MeshShaderSources {
 				DrawCommand draw = drawCommands[drawIndex];
 				RegionCommand drawRegion = regionCommands[veloPayload.regionIndex];
 				uint firstIndex = segment * 252u;
-				if (firstIndex >= draw.indexCount || drawRegion.vertexAddress == 0ul || drawRegion.indexAddress == 0ul
-						|| drawRegion.chunkAddress == 0ul || drawRegion.chunkSize < 1024ul || (drawRegion.chunkAddress & 15ul) != 0ul) {
+				if (firstIndex >= draw.indexCount || drawRegion.vertexAddress == 0ul || drawRegion.indexAddress == 0ul) {
 					SetMeshOutputsEXT(0u, 0u);
 					return;
 				}
@@ -276,7 +295,6 @@ final class MeshShaderSources {
 				uint primitiveCount = quadCount * 2u;
 				VertexData vertices = VertexData(drawRegion.vertexAddress);
 				IndexData indices = IndexData(drawRegion.indexAddress);
-				ChunkDataRef chunkData = ChunkDataRef(drawRegion.chunkAddress);
 
 				// Validate source indices before fetching any vertex. One invalid quad
 				// rejects this workgroup rather than reading outside a Sodium allocation.
@@ -316,13 +334,13 @@ final class MeshShaderSources {
 					uint i2 = indices.indexWords[indexBase + 2u];
 					uint i3 = indices.indexWords[indexBase + 4u];
 					uint vertexBase = quad * 4u;
-					processVertex(uint(int(i0) + draw.vertexOffset), vertexBase + 0u, draw, drawRegion, vertices, chunkData);
+					processVertex(uint(int(i0) + draw.vertexOffset), vertexBase + 0u, draw, drawRegion, vertices);
 					veloEmitExtras(vertexBase + 0u);
-					processVertex(uint(int(i1) + draw.vertexOffset), vertexBase + 1u, draw, drawRegion, vertices, chunkData);
+					processVertex(uint(int(i1) + draw.vertexOffset), vertexBase + 1u, draw, drawRegion, vertices);
 					veloEmitExtras(vertexBase + 1u);
-					processVertex(uint(int(i2) + draw.vertexOffset), vertexBase + 2u, draw, drawRegion, vertices, chunkData);
+					processVertex(uint(int(i2) + draw.vertexOffset), vertexBase + 2u, draw, drawRegion, vertices);
 					veloEmitExtras(vertexBase + 2u);
-					processVertex(uint(int(i3) + draw.vertexOffset), vertexBase + 3u, draw, drawRegion, vertices, chunkData);
+					processVertex(uint(int(i3) + draw.vertexOffset), vertexBase + 3u, draw, drawRegion, vertices);
 					veloEmitExtras(vertexBase + 3u);
 					gl_PrimitiveTriangleIndicesEXT[quad * 2u + 0u] =
 							uvec3(vertexBase + 0u, vertexBase + 1u, vertexBase + 2u);
@@ -331,41 +349,15 @@ final class MeshShaderSources {
 				}
 			}
 			""";
-		return declarations.replace("%CHUNK_DECL%", chunk.declaration())
-				.replace("%CHUNK_MACROS%", chunk.macros()) + source + "\n" + main;
+		return declarations + source + "\n" + main;
 	}
 
-	private record ChunkReference(String source, String declaration, String macros) {
-	}
-
-	private static ChunkReference addressChunkData(String source) {
-		Pattern blockPattern = Pattern.compile("layout\\s*\\(\\s*std140\\s*\\)\\s*uniform\\s+ChunkData\\s*\\{(.*?)\\}\\s*(\\w+)?\\s*;", Pattern.DOTALL);
-		java.util.regex.Matcher block = blockPattern.matcher(source);
-		if (!block.find()) return null;
-		String members = block.group(1);
-		String instance = block.group(2);
-		StringBuilder declaration = new StringBuilder("layout(buffer_reference, std140, buffer_reference_align = 16) readonly buffer ChunkDataRef {")
-				.append(members).append("};\n");
-		StringBuilder macros = new StringBuilder();
-		Pattern memberPattern = Pattern.compile("\\b(?:float|int|uint|bool|vec[234]|ivec[234]|uvec[234]|mat[234])\\s+(\\w+)\\s*(?:\\[[^]]*\\])?\\s*;");
-		java.util.regex.Matcher member = memberPattern.matcher(members);
-		while (member.find()) {
-			String name = member.group(1);
-			if (instance == null || instance.isBlank()) {
-				macros.append("#define ").append(name).append(" chunkData.").append(name).append("\n");
-			} else {
-				source = source.replaceAll("\\b" + Pattern.quote(instance) + "\\s*\\.\\s*" + Pattern.quote(name) + "\\b",
-						"chunkData." + name);
-			}
-		}
-		return new ChunkReference(blockPattern.matcher(source).replaceFirst(""), declaration.toString(), macros.toString());
-	}
 	static String fragmentShaderSource(String vertexSource, String fragmentSource, String block) {
 		// Sodium sources are desktop-GLSL. Strip every inherited version directive,
 		// including directives retained from imported snippets, then use Vulkan GLSL 460.
 		String source = Pattern.compile("(?m)^[ \\t]*#version[^\\r\\n]*(?:\\r?\\n|$)")
 				.matcher(declare(fragmentSource, block)).replaceAll("")
-				.replace("layout(push_constant) uniform VeloPush { vec3 u_RegionOffset; int u_CurrentTime; };", "");
+				.replace("layout(push_constant) uniform VeloPush { vec3 u_RegionOffset; int u_CurrentTime; uint u_RegionID; };", "");
 		source = "#version 460\n#define sampler velo_sampler\n" + source;
 
 		// Vulkan SPIR-V requires explicit locations on every user interface variable.
@@ -378,7 +370,7 @@ final class MeshShaderSources {
 						+ "(in|out)\\s+(\\w+)\\s+(\\w+)\\s*;");
 		java.util.regex.Matcher matcher = declarations.matcher(source);
 		StringBuffer located = new StringBuffer();
-		int nextInput = knownInputs.size();
+		int nextInput = SODIUM_LOCATIONS + knownInputs.size() - SODIUM_VARYINGS.size();
 		while (matcher.find()) {
 			String layout = matcher.group(2);
 			String direction = matcher.group(4);
@@ -402,7 +394,7 @@ final class MeshShaderSources {
 		matcher.appendTail(located);
 		return located.toString()
 				.replace("uniform sampler2D u_BlockTex;", "layout(set = 0, binding = 2) uniform sampler2D u_BlockTex;")
-				.replace("layout(std140) uniform VeloTerrain", "layout(set = 0, binding = 0, std140) uniform VeloTerrain");
+				.replace("layout(std140) uniform u_Globals", "layout(set = 0, binding = 0, std140) uniform u_Globals");
 	}
 
 	private static String declare(String source, String block) {

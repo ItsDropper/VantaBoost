@@ -31,6 +31,13 @@ public final class VkMixinPlugin implements IMixinConfigPlugin {
             "dev.itsdropper.vantaboost.vulkan.mixin.sodium.RedirectRenderDeviceMixin";
     private static final String GL_BUFFER_MIXIN =
             "dev.itsdropper.vantaboost.vulkan.mixin.sodium.RedirectGlBufferMixin";
+    private static final String TEXEL_BUFFER_MIXIN =
+            "dev.itsdropper.vantaboost.vulkan.mixin.sodium.RedirectTexelBufferMixin";
+    private static final String UNIFORM_BUFFER_MIXIN =
+            "dev.itsdropper.vantaboost.vulkan.mixin.sodium.RedirectUniformBufferMixin";
+    private static final String GL_BUFFER_ACCESSOR_OWNER = "net/caffeinemc/mods/sodium/mixin/core/GlBufferAccessor";
+    private static final String GL_STATE_OWNER = "com/mojang/blaze3d/opengl/GlStateManager";
+    private static final String GL46C_OWNER = "org/lwjgl/opengl/GL46C";
     private static final String CONFIG_MIXIN =
             "dev.itsdropper.vantaboost.vulkan.mixin.sodium.RedirectSodiumConfigMixin";
     private static final String GL20C_OWNER = "org/lwjgl/opengl/GL20C";
@@ -51,7 +58,7 @@ public final class VkMixinPlugin implements IMixinConfigPlugin {
         if (irisLoaded) {
             LOGGER.info("Iris detected: keeping Minecraft on OpenGL so Iris shader packs remain available; Vulkan backend redirects are disabled.");
         } else if (sodiumVersion != null && !enabled) {
-            LOGGER.warn("Sodium {} is installed: the Vulkan terrain adapter supports only Sodium 0.8.11 on this Minecraft version. Keeping Minecraft on OpenGL.", sodiumVersion);
+            LOGGER.warn("Sodium {} is installed: the Vulkan terrain adapter supports only Sodium 0.9.2 and 0.9.4 on this Minecraft version. Keeping Minecraft on OpenGL.", sodiumVersion);
         }
         if (enabled && System.getProperty("org.lwjgl.system.stackSize") == null) {
             System.setProperty("org.lwjgl.system.stackSize", "512");
@@ -76,6 +83,14 @@ public final class VkMixinPlugin implements IMixinConfigPlugin {
         }
         if (GL_BUFFER_MIXIN.equals(mixinClassName)) {
             redirectSodiumBufferAllocation(targetClass);
+            return;
+        }
+        if (TEXEL_BUFFER_MIXIN.equals(mixinClassName)) {
+            redirectSodiumTexelBuffer(targetClass);
+            return;
+        }
+        if (UNIFORM_BUFFER_MIXIN.equals(mixinClassName)) {
+            redirectSodiumBufferNames(targetClass);
             return;
         }
         if (CONFIG_MIXIN.equals(mixinClassName)) {
@@ -123,7 +138,7 @@ public final class VkMixinPlugin implements IMixinConfigPlugin {
         }
 
         if (fenceCalls != 1 || clientWaitCalls != 1 || deleteCalls != 1) {
-            throw new IllegalStateException("Expected to bridge Sodium 0.8.11's three GL sync calls, "
+            throw new IllegalStateException("Expected to bridge Sodium's three GL sync calls, "
                     + "but found glFenceSync=" + fenceCalls + ", glClientWaitSync=" + clientWaitCalls
                     + ", glDeleteSync=" + deleteCalls
                     + ". Refusing to start with unbridged Sodium synchronization.");
@@ -255,7 +270,7 @@ public final class VkMixinPlugin implements IMixinConfigPlugin {
     }
 
     /**
-     * Sodium 0.8.11 checks for a replaced WGL context from its preSwapBuffers
+     * Sodium checks for a replaced WGL context from its preSwapBuffers
      * callback. On Vulkan, WGL always reports NULL, so Sodium mistakes every
      * frame for the first frame and repeats its post-launch checks and native
      * module scan. Route both reads through VkBoot, which returns a stable
@@ -293,6 +308,62 @@ public final class VkMixinPlugin implements IMixinConfigPlugin {
                     + ". Refusing to repeat OpenGL post-launch checks on Vulkan.");
         }
         LOGGER.info("Made Sodium's WGL context check Vulkan-aware; OpenGL context tracking remains unchanged.");
+    }
+
+    /** Sodium's buffer texture: its four OpenGL calls go to VkSodium, which forwards them on OpenGL. */
+    static void redirectSodiumTexelBuffer(ClassNode targetClass) {
+        int replacements = 0;
+        for (MethodNode method : targetClass.methods) {
+            for (AbstractInsnNode instruction : method.instructions.toArray()) {
+                if (!(instruction instanceof MethodInsnNode call) || call.getOpcode() != Opcodes.INVOKESTATIC) {
+                    continue;
+                }
+                String replacement = null;
+                if (GL_STATE_OWNER.equals(call.owner)) {
+                    replacement = "_genTexture".equals(call.name) ? "genTexture"
+                            : "_deleteTexture".equals(call.name) ? "deleteTexture" : null;
+                } else if (GL46C_OWNER.equals(call.owner)) {
+                    replacement = "glBindTexture".equals(call.name) ? "bindTexture"
+                            : "glTexBuffer".equals(call.name) ? "texBuffer" : null;
+                }
+                if (replacement != null) {
+                    method.instructions.set(call, new MethodInsnNode(Opcodes.INVOKESTATIC, VK_SODIUM_OWNER,
+                            replacement, call.desc, false));
+                    replacements++;
+                }
+            }
+        }
+        requireReplacements(targetClass, "buffer texture calls", 4, replacements);
+    }
+
+    /** Sodium casts game buffers to OpenGL ones to read their names, which a Vulkan buffer isn't. */
+    static void redirectSodiumBufferNames(ClassNode targetClass) {
+        int replacements = 0;
+        for (MethodNode method : targetClass.methods) {
+            for (AbstractInsnNode instruction : method.instructions.toArray()) {
+                if (instruction instanceof MethodInsnNode call && GL_BUFFER_ACCESSOR_OWNER.equals(call.owner)
+                        && "sodium$getHandle".equals(call.name)) {
+                    AbstractInsnNode cast = call.getPrevious();
+                    if (!(cast instanceof TypeInsnNode type) || type.getOpcode() != Opcodes.CHECKCAST
+                            || !GL_BUFFER_ACCESSOR_OWNER.equals(type.desc)) {
+                        throw new IllegalStateException("Sodium's buffer name lookup changed in " + targetClass.name);
+                    }
+                    method.instructions.remove(cast);
+                    method.instructions.set(call, new MethodInsnNode(Opcodes.INVOKESTATIC, VK_SODIUM_OWNER,
+                            "bufferName", "(Lcom/mojang/blaze3d/buffers/GpuBuffer;)I", false));
+                    replacements++;
+                }
+            }
+        }
+        requireReplacements(targetClass, "buffer name lookups", 2, replacements);
+    }
+
+    private static void requireReplacements(ClassNode targetClass, String what, int expected, int found) {
+        if (found != expected) {
+            throw new IllegalStateException("Expected " + expected + " " + what + " in " + targetClass.name
+                    + " but found " + found + ". Refusing to start with unbridged OpenGL calls.");
+        }
+        LOGGER.info("Redirected {} {} in {}.", found, what, targetClass.name);
     }
 
     private static MethodInsnNode compatibilityCall(String name, String descriptor) {

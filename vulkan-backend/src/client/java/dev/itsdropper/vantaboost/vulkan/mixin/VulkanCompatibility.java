@@ -3,12 +3,13 @@ package dev.itsdropper.vantaboost.vulkan.mixin;
 /**
  * Fail-closed renderer compatibility policy for the optional Vulkan backend.
  *
- * The Sodium bridge is compiled against Sodium 0.8.11 for Minecraft 26.1.2.
+ * The Sodium bridge is compiled against Sodium 0.9.4 for Minecraft 26.1.2.
  * Unknown renderer versions must stay on OpenGL rather than entering a
  * partially compatible Vulkan path.
  */
 final class VulkanCompatibility {
-    static final String SUPPORTED_SODIUM_VERSION = "0.8.11";
+    /** Releases with the same renderer interface; CI renders a world with each. */
+    static final java.util.Set<String> SUPPORTED_SODIUM_VERSIONS = java.util.Set.of("0.9.2", "0.9.4");
 
     private VulkanCompatibility() {
     }
@@ -20,9 +21,8 @@ final class VulkanCompatibility {
     }
 
     static boolean isSupportedSodiumVersion(String sodiumVersion) {
-        // Fabric exposes the game suffix as build metadata: 0.8.11+mc26.1.2.
-        return SUPPORTED_SODIUM_VERSION.equals(sodiumVersion)
-                || "0.8.11+mc26.1.2".equals(sodiumVersion)
-                || "mc26.1.2-0.8.11".equals(sodiumVersion);
+        // Fabric exposes the game suffix as build metadata: 0.9.4+mc26.1.2.
+        String release = sodiumVersion.replace("mc26.1.2-", "").replace("+mc26.1.2", "");
+        return SUPPORTED_SODIUM_VERSIONS.contains(release);
     }
 }

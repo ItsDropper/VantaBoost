@@ -12,6 +12,8 @@
     "sodium.ShaderChunkRendererMixin",
     "sodium.RedirectRenderDeviceMixin",
     "sodium.RedirectGlBufferMixin",
+    "sodium.RedirectTexelBufferMixin",
+    "sodium.RedirectUniformBufferMixin",
     "sodium.RedirectSodiumConfigMixin",
     "sodium.SkipOpenGlNvidiaWorkaroundMixin",
     "sodium.SodiumPostRenderMixin",

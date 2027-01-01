@@ -1026,3 +1026,12 @@ A genuine in-tree Vulkan backend is not a small mixin optimization. It requires 
 - Fails open without Sodium or if the call changes. Disable with `-Dvantaboost.disableParticleCulling=true`.
 - Not yet verified: in-game appearance, and any frame-time gain. Compare with
   `-Dvantaboost.profileParticleExtraction=true` in a particle-heavy scene with hidden sources.
+
+## Sodium 0.9 terrain interface (26.1)
+
+- Change: the Vulkan terrain adapter targets Sodium 0.9.2 and 0.9.4; 0.8.11 now stays on OpenGL.
+- What moved: matrices, fog and atlas constants come from Sodium's own `u_Globals` buffer; section build times are read
+  from a storage buffer instead of Sodium's OpenGL buffer texture; push constants grew from 16 to 20 bytes (region id).
+- Also removed: the unused shader pack override in `SodiumTerrain`, which depended on the old matrix setters.
+- Verification: `TerrainWorldTest` on software Vulkan with synchronization validation. No benchmark was run, so no
+  performance claim is made. Real-GPU validation is pending.

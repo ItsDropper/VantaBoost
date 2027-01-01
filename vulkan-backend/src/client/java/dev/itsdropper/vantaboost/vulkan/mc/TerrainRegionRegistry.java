@@ -17,7 +17,8 @@ final class TerrainRegionRegistry {
         final float x, y, z;
         final long vertexBuffer, vertexOffset, vertexSize, vertexAddress;
         final long indexBuffer, indexOffset, indexSize, indexAddress;
-        final long chunkBuffer, chunkOffset, chunkSize, chunkAddress;
+        /** Sodium's own id for the region: where its section build times start. */
+        final int regionId;
         boolean uploaded;
         int drawSlot = -1;
         int drawCount;
@@ -26,7 +27,7 @@ final class TerrainRegionRegistry {
         private Entry(int id, float x, float y, float z,
                       long vertexBuffer, long vertexOffset, long vertexSize, long vertexAddress,
                       long indexBuffer, long indexOffset, long indexSize, long indexAddress,
-                      long chunkBuffer, long chunkOffset, long chunkSize, long chunkAddress) {
+                      int regionId) {
             this.id = id;
             this.x = x;
             this.y = y;
@@ -39,23 +40,19 @@ final class TerrainRegionRegistry {
             this.indexOffset = indexOffset;
             this.indexSize = indexSize;
             this.indexAddress = indexAddress;
-            this.chunkBuffer = chunkBuffer;
-            this.chunkOffset = chunkOffset;
-            this.chunkSize = chunkSize;
-            this.chunkAddress = chunkAddress;
+            this.regionId = regionId;
         }
 
         private boolean matches(float x, float y, float z,
                                 long vertexBuffer, long vertexOffset, long vertexSize, long vertexAddress,
                                 long indexBuffer, long indexOffset, long indexSize, long indexAddress,
-                                long chunkBuffer, long chunkOffset, long chunkSize, long chunkAddress) {
+                                int regionId) {
             return this.x == x && this.y == y && this.z == z
                     && this.vertexBuffer == vertexBuffer && this.vertexOffset == vertexOffset
                     && this.vertexSize == vertexSize && this.vertexAddress == vertexAddress
                     && this.indexBuffer == indexBuffer && this.indexOffset == indexOffset
                     && this.indexSize == indexSize && this.indexAddress == indexAddress
-                    && this.chunkBuffer == chunkBuffer && this.chunkOffset == chunkOffset
-                    && this.chunkSize == chunkSize && this.chunkAddress == chunkAddress;
+                    && this.regionId == regionId;
         }
     }
 
@@ -67,13 +64,13 @@ final class TerrainRegionRegistry {
     Entry upsert(SodiumTessellation key, float x, float y, float z,
                  long vertexBuffer, long vertexOffset, long vertexSize, long vertexAddress,
                  long indexBuffer, long indexOffset, long indexSize, long indexAddress,
-                 long chunkBuffer, long chunkOffset, long chunkSize, long chunkAddress,
+                 int regionId,
                  Consumer<Entry> retireEntry) {
         Entry current = entries.get(key);
         if (current != null && current.matches(x, y, z,
                 vertexBuffer, vertexOffset, vertexSize, vertexAddress,
                 indexBuffer, indexOffset, indexSize, indexAddress,
-                chunkBuffer, chunkOffset, chunkSize, chunkAddress)) {
+                regionId)) {
             return current;
         }
 
@@ -81,7 +78,7 @@ final class TerrainRegionRegistry {
         Entry replacement = new Entry(id, x, y, z,
                 vertexBuffer, vertexOffset, vertexSize, vertexAddress,
                 indexBuffer, indexOffset, indexSize, indexAddress,
-                chunkBuffer, chunkOffset, chunkSize, chunkAddress);
+                regionId);
         entries.put(key, replacement);
         if (current != null) {
             retireEntry.accept(current);
