@@ -1,13 +1,12 @@
 package dev.itsdropper.vantaboost.profile;
 
-import java.awt.Graphics2D;
 import java.awt.image.BufferedImage;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
-import java.nio.file.Path;
 import java.util.Base64;
 import java.util.HashSet;
 import java.util.Set;
+import java.util.concurrent.atomic.AtomicReference;
 
 import javax.imageio.ImageIO;
 
@@ -15,6 +14,7 @@ import net.fabricmc.fabric.api.client.gametest.v1.FabricClientGameTest;
 import net.fabricmc.fabric.api.client.gametest.v1.context.ClientGameTestContext;
 import net.fabricmc.fabric.api.client.gametest.v1.context.TestServerContext;
 import net.fabricmc.fabric.api.client.gametest.v1.context.TestSingleplayerContext;
+import net.minecraft.client.Screenshot;
 
 /**
  * Draws real terrain with the Vulkan backend next to Sodium: solid, cutout and translucent blocks, sections that are
@@ -67,14 +67,26 @@ public final class TerrainWorldTest implements FabricClientGameTest {
         }
     }
 
+    /**
+     * Reads back the last frame the game loop drew. The gametest's own takeScreenshot renders an extra frame without
+     * the level update step, where Sodium 0.9 prepares its terrain uniforms, so it throws with or without this mod.
+     */
     private static void look(ClientGameTestContext context, String name) {
-        Path shot = context.takeScreenshot("terrain-" + name);
+        AtomicReference<BufferedImage> frame = new AtomicReference<>();
+        context.runOnClient(client -> Screenshot.takeScreenshot(client.getMainRenderTarget(), image -> {
+            try (image) {
+                BufferedImage copy = new BufferedImage(427, 240, BufferedImage.TYPE_INT_RGB);
+                for (int y = 0; y < 240; y++) {
+                    for (int x = 0; x < 427; x++) {
+                        copy.setRGB(x, y, image.getPixel(x * image.getWidth() / 427, y * image.getHeight() / 240));
+                    }
+                }
+                frame.set(copy);
+            }
+        }));
+        context.waitFor(client -> frame.get() != null);
         try {
-            BufferedImage full = ImageIO.read(shot.toFile());
-            BufferedImage small = new BufferedImage(427, 240, BufferedImage.TYPE_INT_RGB);
-            Graphics2D graphics = small.createGraphics();
-            graphics.drawImage(full, 0, 0, 427, 240, null);
-            graphics.dispose();
+            BufferedImage small = frame.get();
             Set<Integer> colours = new HashSet<>();
             for (int y = 120; y < 240; y++) {
                 for (int x = 0; x < 427; x++) colours.add(small.getRGB(x, y) & 0xF0F0F0);
