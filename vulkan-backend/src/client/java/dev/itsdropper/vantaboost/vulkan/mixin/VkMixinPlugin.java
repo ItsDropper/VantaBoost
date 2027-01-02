@@ -1,6 +1,7 @@
 package dev.itsdropper.vantaboost.vulkan.mixin;
 
 import java.io.IOException;
+import java.io.InputStream;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.Set;
@@ -8,10 +9,12 @@ import java.util.Set;
 import dev.itsdropper.vantaboost.vulkan.compat.DistantHorizonsConfig;
 import net.fabricmc.loader.api.FabricLoader;
 
+import org.objectweb.asm.ClassReader;
 import org.objectweb.asm.Opcodes;
 import org.objectweb.asm.tree.AbstractInsnNode;
 import org.objectweb.asm.tree.ClassNode;
 import org.objectweb.asm.tree.MethodInsnNode;
+import org.objectweb.asm.tree.FieldInsnNode;
 import org.objectweb.asm.tree.MethodNode;
 import org.objectweb.asm.tree.TypeInsnNode;
 import org.slf4j.Logger;
@@ -32,6 +35,10 @@ public final class VkMixinPlugin implements IMixinConfigPlugin {
         FabricLoader loader = FabricLoader.getInstance();
         boolean irisLoaded = loader.isModLoaded("iris");
         boolean distantHorizonsLoaded = loader.isModLoaded("distanthorizons");
+        if (distantHorizonsLoaded && Boolean.getBoolean("vantaboost.dhSmoke")) {
+            dumpDistantHorizonsLightTextureMixin();
+        }
+
         String sodiumVersion = loader.getModContainer("sodium")
                 .map(container -> container.getMetadata().getVersion().getFriendlyString())
                 .orElse(null);
@@ -81,6 +88,42 @@ public final class VkMixinPlugin implements IMixinConfigPlugin {
 
         if (enabled && System.getProperty("org.lwjgl.system.stackSize") == null) {
             System.setProperty("org.lwjgl.system.stackSize", "512");
+        }
+    }
+
+    /**
+     * Dumps the exact DH 3.5.0 mixin bytecode responsible for the Vulkan lightmap
+     * crash. This is diagnostic-only and runs only in the dedicated DH smoke test.
+     */
+    private static void dumpDistantHorizonsLightTextureMixin() {
+        String resource = "com/seibel/distanthorizons/fabric/mixins/client/MixinLightTexture.class";
+        try (InputStream stream = VkMixinPlugin.class.getClassLoader().getResourceAsStream(resource)) {
+            if (stream == null) {
+                LOGGER.error("DH bytecode diagnostic: resource not found: {}", resource);
+                return;
+            }
+
+            ClassNode type = new ClassNode();
+            new ClassReader(stream).accept(type, ClassReader.SKIP_DEBUG);
+            LOGGER.info("DH bytecode diagnostic: class={} methods={}", type.name, type.methods.size());
+            for (MethodNode method : type.methods) {
+                LOGGER.info("DH bytecode diagnostic: method {}{}", method.name, method.desc);
+                for (AbstractInsnNode instruction : method.instructions) {
+                    if (instruction instanceof TypeInsnNode cast && cast.getOpcode() == Opcodes.CHECKCAST) {
+                        LOGGER.info("DH bytecode diagnostic: {}{} CHECKCAST {}", method.name, method.desc, cast.desc);
+                    } else if (instruction instanceof MethodInsnNode call) {
+                        LOGGER.info("DH bytecode diagnostic: {}{} INVOKE {}.{}{}", method.name, method.desc,
+                                call.owner, call.name, call.desc);
+                    } else if (instruction instanceof FieldInsnNode field) {
+                        LOGGER.info("DH bytecode diagnostic: {}{} FIELD {}.{}:{}", method.name, method.desc,
+                                field.owner, field.name, field.desc);
+                    }
+                }
+            }
+        } catch (IOException error) {
+            LOGGER.error("DH bytecode diagnostic failed to read {}", resource, error);
+        } catch (RuntimeException error) {
+            LOGGER.error("DH bytecode diagnostic failed to parse {}", resource, error);
         }
     }
 
