@@ -110,6 +110,29 @@ class DistantHorizonsConfigTest {
     }
 
     @Test
+    void refreshesTheSavedValueWhenTheUserChangesItBetweenVantaBoostLaunches() throws IOException {
+        Path config = temporaryDirectory.resolve("DistantHorizons.toml");
+        Files.writeString(config, """
+                [client.advanced.graphics.experimental]
+                renderingApi = "AUTO"
+                """);
+
+        DistantHorizonsConfig.enableBlaze3dApi(config);
+        assertEquals("\"BLAZE_3D\"", DistantHorizonsConfig.readRenderingApi(config));
+
+        // Simulate an explicit user edit while VantaBoost is not running.
+        Files.writeString(config, """
+                [client.advanced.graphics.experimental]
+                renderingApi = "OPEN_GL"
+                """);
+
+        DistantHorizonsConfig.enableBlaze3dApi(config);
+        DistantHorizonsConfig.restore(config);
+
+        assertEquals("\"OPEN_GL\"", DistantHorizonsConfig.readRenderingApi(config));
+    }
+
+    @Test
     void rejectsAmbiguousDuplicateSettingsInsteadOfEditingTheWrongOne() throws IOException {
         Path config = temporaryDirectory.resolve("DistantHorizons.toml");
         Files.writeString(config, """

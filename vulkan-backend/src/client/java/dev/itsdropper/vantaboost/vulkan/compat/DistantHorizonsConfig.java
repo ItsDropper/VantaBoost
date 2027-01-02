@@ -42,11 +42,11 @@ public final class DistantHorizonsConfig {
             throw new IOException("Unexpected Distant Horizons renderingApi value: " + current);
         }
 
-        // Save the user's original setting once. Do not overwrite this backup
-        // during subsequent Vulkan launches.
-        if (!Files.exists(backupFile)) {
-            writeAtomic(backupFile, current + System.lineSeparator());
-        }
+        // Capture the value that currently belongs to the user. If it is not
+        // our BLAZE_3D override, it may have been edited between launches and
+        // must replace any older backup. When our override is still present,
+        // preserve the original value we saved on the first eligible launch.
+        writeAtomic(backupFile, current + System.lineSeparator());
 
         if (location == null || location.keyLine < 0) {
             insertSetting(lines);
