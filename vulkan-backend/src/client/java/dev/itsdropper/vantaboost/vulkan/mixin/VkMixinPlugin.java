@@ -57,7 +57,7 @@ public final class VkMixinPlugin implements IMixinConfigPlugin {
         }
 
         enabled = VulkanCompatibility.isBackendAllowed(
-                irisLoaded, distantHorizonsLoaded, dhBlaze3dApiConfigured, sodiumVersion);
+                irisLoaded, distantHorizonsLoaded, dhVersionSupported, dhBlaze3dApiConfigured, sodiumVersion);
 
         if (irisLoaded) {
             LOGGER.info("Iris detected: keeping Minecraft on OpenGL so Iris shader packs remain available; Vulkan backend redirects are disabled.");

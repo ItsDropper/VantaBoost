@@ -11,19 +11,30 @@ import java.util.Set;
  */
 final class VulkanCompatibility {
     static final Set<String> SUPPORTED_SODIUM_VERSIONS = Set.of("0.8.12", "0.8.13", "0.8.14", "0.8.15");
+    static final String SUPPORTED_DH_VERSION = "3.5.0";
 
     private VulkanCompatibility() {
     }
 
     static boolean isBackendAllowed(boolean irisLoaded, boolean distantHorizonsLoaded,
+                                    boolean distantHorizonsVersionSupported,
                                     boolean distantHorizonsBlaze3dApiConfigured, String sodiumVersion) {
-        // Iris requires DH's OpenGL integration. Without it, DH 3.5.0's 1.21.11
-        // lightmap hook casts the active texture to GlTexture and crashes when
-        // VantaBoost supplies its backend-neutral Vulkan GpuTexture.
-        if (irisLoaded || distantHorizonsLoaded && !distantHorizonsBlaze3dApiConfigured) {
+        // Iris requires DH's OpenGL integration. Without both a known DH build
+        // and its Blaze3D API selection, DH can still reach its GlTexture cast
+        // while VantaBoost supplies a backend-neutral Vulkan GpuTexture.
+        if (irisLoaded || distantHorizonsLoaded
+                && (!distantHorizonsVersionSupported || !distantHorizonsBlaze3dApiConfigured)) {
             return false;
         }
         return isSodiumVersionAllowed(sodiumVersion);
+    }
+
+    static boolean isSupportedDistantHorizonsVersion(String distantHorizonsVersion) {
+        if (distantHorizonsVersion == null) return false;
+        String normalized = distantHorizonsVersion.trim();
+        return normalized.equals(SUPPORTED_DH_VERSION)
+                || normalized.startsWith(SUPPORTED_DH_VERSION + "+")
+                || normalized.startsWith(SUPPORTED_DH_VERSION + "-");
     }
 
     static boolean isSodiumVersionAllowed(String sodiumVersion) {
