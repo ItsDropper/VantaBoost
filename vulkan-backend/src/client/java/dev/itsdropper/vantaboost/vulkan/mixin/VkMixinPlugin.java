@@ -16,7 +16,7 @@ import org.objectweb.asm.tree.MethodNode;
 import org.objectweb.asm.tree.TypeInsnNode;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import org.spongepowered.asm.mixin.Mixins;
+import org.spongepowered.asm.mixin.MixinEnvironment;
 import org.spongepowered.asm.mixin.extensibility.IMixinConfigPlugin;
 import org.spongepowered.asm.mixin.extensibility.IMixinInfo;
 
@@ -28,11 +28,16 @@ public final class VkMixinPlugin implements IMixinConfigPlugin {
     private static final String SODIUM = "dev/itsdropper/vantaboost/vulkan/VkSodium";
     private static final String SODIUM_GL_DEVICE = "net/caffeinemc/mods/sodium/client/gl/device/GLRenderDevice";
     private boolean enabled;
+    private boolean distantHorizonsLoaded;
+    private Path distantHorizonsConfigPath;
+    private boolean dhMixinRemovalChecked;
+    private boolean dhMixinRemoved;
 
     @Override public void onLoad(String mixinPackage) {
         FabricLoader loader = FabricLoader.getInstance();
         boolean irisLoaded = loader.isModLoaded("iris");
         boolean distantHorizonsLoaded = loader.isModLoaded("distanthorizons");
+        this.distantHorizonsLoaded = distantHorizonsLoaded;
         String sodiumVersion = loader.getModContainer("sodium")
                 .map(container -> container.getMetadata().getVersion().getFriendlyString())
                 .orElse(null);
@@ -44,20 +49,21 @@ public final class VkMixinPlugin implements IMixinConfigPlugin {
                 || VulkanCompatibility.isSupportedDistantHorizonsVersion(distantHorizonsVersion);
         boolean dhBlaze3dApiConfigured = !distantHorizonsLoaded;
         Path dhConfig = loader.getConfigDir().resolve("DistantHorizons.toml");
+        this.distantHorizonsConfigPath = dhConfig;
         if (distantHorizonsLoaded && !irisLoaded && dhVersionSupported
                 && VulkanCompatibility.isSodiumVersionAllowed(sodiumVersion)) {
             try {
-                boolean apiSelected = DistantHorizonsConfig.enableBlaze3dApi(dhConfig);
-                boolean unsafeMixinRemoved = apiSelected && removeDistantHorizonsLightTextureMixin();
-                dhBlaze3dApiConfigured = apiSelected && unsafeMixinRemoved;
+                dhBlaze3dApiConfigured = DistantHorizonsConfig.enableBlaze3dApi(dhConfig);
                 if (dhBlaze3dApiConfigured) {
-                    LOGGER.info("Distant Horizons 3.5.0 configured for VantaBoost Vulkan: using Blaze3D API and replacing its OpenGL-only lightmap injection.");
-                } else {
-                    DistantHorizonsConfig.restore(dhConfig);
-                    LOGGER.error("Could not safely replace DH's GlTexture lightmap injection; keeping Minecraft on OpenGL.");
+                    LOGGER.info("Distant Horizons 3.5.0 Blaze3D API selected. Its OpenGL-only lightmap injection will be replaced during ordered Mixin preparation.");
                 }
             } catch (IOException error) {
                 dhBlaze3dApiConfigured = false;
+                try {
+                    DistantHorizonsConfig.restore(dhConfig);
+                } catch (IOException restoreError) {
+                    error.addSuppressed(restoreError);
+                }
                 LOGGER.error("Could not configure Distant Horizons' Vulkan lightmap bridge; keeping Minecraft on OpenGL.", error);
             }
         } else {
@@ -86,7 +92,7 @@ public final class VkMixinPlugin implements IMixinConfigPlugin {
         }
 
         if (enabled && distantHorizonsLoaded) {
-            LOGGER.info("DH Vulkan lightmap bridge enabled: only the backend-neutral GpuTexture is forwarded; no GL texture ID is read.");
+            LOGGER.info("DH Vulkan integration prepared. VantaBoost's Mixin config priority ensures the original GL-only DH lightmap hook can be replaced before DH's config is prepared.");
         }
         if (enabled && System.getProperty("org.lwjgl.system.stackSize") == null) {
             System.setProperty("org.lwjgl.system.stackSize", "512");
@@ -94,9 +100,26 @@ public final class VkMixinPlugin implements IMixinConfigPlugin {
     }
 
     @Override public boolean shouldApplyMixin(String targetClassName, String mixinClassName) {
+        // Mixin selects every config first, then prepares them in ascending priority
+        // order. Our config is priority 900, ahead of DH's default priority, so this
+        // callback runs before DH's config parses its declared mixin lists.
+        if (enabled && distantHorizonsLoaded && !dhMixinRemovalChecked) {
+            dhMixinRemovalChecked = true;
+            dhMixinRemoved = removeDistantHorizonsLightTextureMixin();
+            if (!dhMixinRemoved) {
+                enabled = false;
+                try {
+                    DistantHorizonsConfig.restore(distantHorizonsConfigPath);
+                } catch (IOException error) {
+                    LOGGER.error("Could not restore Distant Horizons config after bridge setup failed.", error);
+                }
+                LOGGER.error("Could not remove DH's OpenGL-only MixinLightTexture before its config was prepared; disabling every VantaBoost Vulkan mixin and restoring the original DH config.");
+            }
+        }
+
         if (!enabled) return false;
         if (mixinClassName.endsWith(".DistantHorizonsLightTextureMixin")) {
-            return FabricLoader.getInstance().isModLoaded("distanthorizons");
+            return distantHorizonsLoaded && dhMixinRemoved;
         }
         return !mixinClassName.contains(".mixin.sodium.") || FabricLoader.getInstance().isModLoaded("sodium");
     }
@@ -113,18 +136,27 @@ public final class VkMixinPlugin implements IMixinConfigPlugin {
         boolean foundDhConfig = false;
         boolean removed = false;
         try {
-            for (Object configHandle : Mixins.getConfigs()) {
-                String configName = String.valueOf(configHandle);
+            // MixinProcessor.selectConfigs() consumes Mixins.getConfigs() before it
+            // calls config.prepare(). At this callback the configs are therefore in
+            // MixinProcessor.pendingConfigs, not the public global registration set.
+            Object transformer = MixinEnvironment.getCurrentEnvironment().getActiveTransformer();
+            if (transformer == null) {
+                LOGGER.warn("DH Vulkan bridge: Mixin transformer is not active yet.");
+                return false;
+            }
+            Object processor = readDeclaredField(transformer, "processor");
+            Object pendingConfigs = processor == null ? null : readDeclaredField(processor, "pendingConfigs");
+            if (!(pendingConfigs instanceof List<?> configs)) {
+                LOGGER.warn("DH Vulkan bridge: could not inspect MixinProcessor.pendingConfigs.");
+                return false;
+            }
+
+            for (Object mixinConfig : configs) {
+                String configName = String.valueOf(mixinConfig);
                 if (!configName.toLowerCase(java.util.Locale.ROOT).contains("distanthorizons")) {
                     continue;
                 }
                 foundDhConfig = true;
-
-                Object mixinConfig = readDeclaredField(configHandle, "config");
-                if (mixinConfig == null) {
-                    LOGGER.warn("DH Vulkan bridge: could not access internal mixin config {}", configName);
-                    continue;
-                }
 
                 for (Class<?> type = mixinConfig.getClass(); type != null; type = type.getSuperclass()) {
                     for (java.lang.reflect.Field field : type.getDeclaredFields()) {
@@ -144,7 +176,7 @@ public final class VkMixinPlugin implements IMixinConfigPlugin {
                                 List<Object> mutable = (List<Object>) list;
                                 if (mutable.remove(entry)) {
                                     removed = true;
-                                    LOGGER.info("DH Vulkan bridge: removed {} from {}", name, configName);
+                                    LOGGER.info("DH Vulkan bridge: removed {} from pending config {} before it was prepared.", name, configName);
                                 }
                             }
                         }
@@ -152,16 +184,16 @@ public final class VkMixinPlugin implements IMixinConfigPlugin {
                 }
             }
         } catch (ReflectiveOperationException | RuntimeException error) {
-            LOGGER.error("DH Vulkan bridge: could not remove the OpenGL-only MixinLightTexture injection", error);
+            LOGGER.error("DH Vulkan bridge: could not remove the OpenGL-only MixinLightTexture injection from pending configs.", error);
             return false;
         }
 
         if (!foundDhConfig) {
-            LOGGER.warn("DH Vulkan bridge: DH mixin config was not yet registered; refusing Vulkan selection.");
+            LOGGER.warn("DH Vulkan bridge: Distant Horizons config is not in MixinProcessor.pendingConfigs; refusing Vulkan selection.");
             return false;
         }
         if (!removed) {
-            LOGGER.warn("DH Vulkan bridge: could not find/remove client.MixinLightTexture; refusing Vulkan selection.");
+            LOGGER.warn("DH Vulkan bridge: could not find/remove client.MixinLightTexture in Distant Horizons' pending config.");
         }
         return removed;
     }

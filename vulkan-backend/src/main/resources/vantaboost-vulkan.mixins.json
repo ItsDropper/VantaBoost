@@ -1,6 +1,7 @@
 {
   "required": true,
   "minVersion": "0.8",
+  "priority": 900,
   "package": "dev.itsdropper.vantaboost.vulkan.mixin",
   "plugin": "dev.itsdropper.vantaboost.vulkan.mixin.VkMixinPlugin",
   "compatibilityLevel": "JAVA_21",
