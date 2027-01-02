@@ -36,9 +36,15 @@ public final class VkMixinPlugin implements IMixinConfigPlugin {
                 .map(container -> container.getMetadata().getVersion().getFriendlyString())
                 .orElse(null);
 
+        String distantHorizonsVersion = loader.getModContainer("distanthorizons")
+                .map(container -> container.getMetadata().getVersion().getFriendlyString())
+                .orElse(null);
+        boolean dhVersionSupported = !distantHorizonsLoaded
+                || VulkanCompatibility.isSupportedDistantHorizonsVersion(distantHorizonsVersion);
         boolean dhBlaze3dApiConfigured = !distantHorizonsLoaded;
         Path dhConfig = loader.getConfigDir().resolve("DistantHorizons.toml");
-        if (distantHorizonsLoaded && !irisLoaded && VulkanCompatibility.isSodiumVersionAllowed(sodiumVersion)) {
+        if (distantHorizonsLoaded && !irisLoaded && dhVersionSupported
+                && VulkanCompatibility.isSodiumVersionAllowed(sodiumVersion)) {
             try {
                 dhBlaze3dApiConfigured = DistantHorizonsConfig.enableBlaze3dApi(dhConfig);
                 if (dhBlaze3dApiConfigured) {
@@ -61,6 +67,8 @@ public final class VkMixinPlugin implements IMixinConfigPlugin {
 
         if (irisLoaded) {
             LOGGER.info("Iris detected: keeping Minecraft on OpenGL so Iris shader packs remain available; Vulkan backend redirects are disabled.");
+        } else if (distantHorizonsLoaded && !dhVersionSupported) {
+            LOGGER.warn("Distant Horizons {} has not been validated with VantaBoost Vulkan. Only DH 3.5.0 is currently enabled for this integration; keeping Minecraft on OpenGL.", distantHorizonsVersion);
         } else if (distantHorizonsLoaded && !dhBlaze3dApiConfigured) {
             LOGGER.warn("Distant Horizons' Blaze3D rendering API could not be configured. Keeping Minecraft on OpenGL.");
         } else if (sodiumVersion == null) {
