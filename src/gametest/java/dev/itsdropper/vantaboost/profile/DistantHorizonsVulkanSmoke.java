@@ -32,6 +32,7 @@ public final class DistantHorizonsVulkanSmoke implements FabricClientGameTest {
                 if (!"Vulkan".equalsIgnoreCase(backend)) {
                     throw new IllegalStateException("Expected VantaBoost Vulkan, got " + backend);
                 }
+                reportDistantHorizonsPipelines();
             });
             context.takeScreenshot("distant-horizons-vulkan-smoke");
         }
@@ -58,6 +59,44 @@ public final class DistantHorizonsVulkanSmoke implements FabricClientGameTest {
             System.out.println("PROFILE DH rendering API BLAZE_3D");
         } catch (IOException error) {
             throw new IllegalStateException("Could not read the Distant Horizons config used by the smoke test", error);
+        }
+    }
+
+    /**
+     * Reports whether DH submitted Blaze3D pipelines to VantaBoost's GPU device.
+     * This is diagnostic rather than an assertion until the 3.5.0 runtime path is
+     * known to use a stable pipeline resource namespace.
+     */
+    private static void reportDistantHorizonsPipelines() {
+        try {
+            Class<?> deviceType = Class.forName("dev.itsdropper.vantaboost.vulkan.mc.VkGpuDevice");
+            Object device = RenderSystem.getDevice();
+            if (!deviceType.isInstance(device)) {
+                throw new IllegalStateException("VantaBoost Vulkan device class is not active");
+            }
+
+            var devicePipelines = deviceType.getDeclaredField("pipelines");
+            devicePipelines.setAccessible(true);
+            Object pipelines = devicePipelines.get(device);
+            var pipelineMapField = pipelines.getClass().getDeclaredField("pipelines");
+            pipelineMapField.setAccessible(true);
+            Object values = pipelineMapField.get(pipelines);
+            if (!(values instanceof java.util.Map<?, ?> pipelineMap)) {
+                throw new IllegalStateException("Vulkan pipeline cache is not a map");
+            }
+
+            java.util.List<String> distantHorizons = new java.util.ArrayList<>();
+            for (Object pipeline : pipelineMap.keySet()) {
+                Object location = pipeline.getClass().getMethod("getLocation").invoke(pipeline);
+                String resourceId = String.valueOf(location);
+                if (resourceId.toLowerCase(java.util.Locale.ROOT).contains("distanthorizons")) {
+                    distantHorizons.add(resourceId);
+                }
+            }
+            System.out.println("PROFILE DH Vulkan pipeline IDs: "
+                    + (distantHorizons.isEmpty() ? "NONE" : String.join(", ", distantHorizons)));
+        } catch (ReflectiveOperationException error) {
+            throw new IllegalStateException("Could not inspect the Vulkan pipeline cache for DH render pipelines", error);
         }
     }
 
