@@ -1,6 +1,9 @@
 package dev.itsdropper.vantaboost.vulkan;
 
 import net.fabricmc.api.ClientModInitializer;
+import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
+import net.fabricmc.loader.api.FabricLoader;
+import dev.itsdropper.vantaboost.vulkan.compat.DistantHorizonsLightmapBridge;
 import dev.itsdropper.vantaboost.vulkan.mc.VantaBoostSettings;
 import org.lwjgl.system.Configuration;
 import org.slf4j.Logger;
@@ -25,6 +28,14 @@ public final class VulkanBackendClient implements ClientModInitializer {
             VulkanBackendPreflight.installIntoInstanceFolder();
         } catch (RuntimeException error) {
             LOGGER.error("Failed to copy the Vulkan backend into the instance .vantaboost folder", error);
+        }
+
+        // DH may bind MinecraftRenderWrapper after the first lightmap update.
+        // Retry on the client thread so the first early update is not fatal and
+        // the latest texture is forwarded after DH finishes client setup.
+        if (FabricLoader.getInstance().isModLoaded("distanthorizons")) {
+            ClientTickEvents.END_CLIENT_TICK.register(client -> DistantHorizonsLightmapBridge.sync());
+            LOGGER.info("Registered deferred Distant Horizons lightmap synchronization.");
         }
 
         if (!Boolean.getBoolean("vantaboost.vulkan.preflight")) return;

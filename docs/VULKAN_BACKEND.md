@@ -87,3 +87,18 @@ OpenGL remains the fallback. No backend switch may happen after the window/conte
 7. Compare identical scenes and settings using CPU frame time, GPU time, p50/p95/p99, 1% lows, utilization and frame pacing.
 
 Compilation alone does not establish correct rendering, and correct rendering alone does not establish an FPS gain.
+
+## Distant Horizons on Minecraft 1.21.11
+
+Distant Horizons 3.0.0-b added a Blaze3D rendering backend for Minecraft 1.21.11 and newer. On 1.21.11, the setting to select it is **`renderingApi = "BLAZE_3D"`** in `[client.advanced.graphics.experimental]`. Do not change `renderingEngine`: that is a separate setting, and the Blaze3D rendering-engine option is intended for the newer 26.x versions.
+
+When Distant Horizons **3.5.0** is installed, VantaBoost sets `renderingApi = "BLAZE_3D"` before DH loads its configuration. DH 3.5.0's Fabric `MixinLightTexture` still performs an unconditional `GlTexture` cast before forwarding the same resource as a backend-neutral `GpuTexture`; CI reproduced this even with the Blaze3D API selected. VantaBoost removes only that DH injection from Mixin's pending configuration list before DH's configuration is prepared, then replaces it with a tail injection that forwards the actual Minecraft `GpuTexture` directly to DH's `MinecraftRenderWrapper.setLightmapGpuTexture`. VantaBoost's mixin config uses priority 900 so this removal runs before DH's default-priority config is parsed. It never requests a GL texture ID.
+
+The original setting is backed up as `DistantHorizons.toml.vantaboost-rendering-api.bak` and restored when the integration is no longer active. Existing DH settings and the separate `renderingEngine` option are left alone. If Iris is installed, or if the config cannot be updated safely, VantaBoost keeps Minecraft on OpenGL. The config editor rejects duplicate target sections/keys rather than guessing which setting to alter.
+
+References:
+- [DH 3.0.0-b changelog: Blaze3D backend for MC 1.21.11+](https://modrinth.com/mod/distanthorizons/changelog?g=1.21.11)
+- [DH issue #1227: use the Blaze3D rendering API on MC 1.21.11](https://gitlab.com/distant-horizons-team/distant-horizons/-/work_items/1227)
+- [DH 3.5.0 sample config and option descriptions](https://github.com/UpperMoon0/Inventors/blob/main/config/DistantHorizons.toml)
+
+A dedicated CI job now loads a singleplayer world with Distant Horizons 3.5.0, Sodium 0.8.12, and VantaBoost's software Vulkan path. This verifies configuration selection, DH mod loading, the Vulkan device selection, and absence of the original class-cast failure. A passing software-Vulkan run is still not a substitute for in-game visual validation on the target RTX hardware; no FPS gain is claimed.

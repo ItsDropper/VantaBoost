@@ -1,3 +1,21 @@
+### [VB-DH-01] Route Distant Horizons 3.5.0 through Blaze3D on Minecraft 1.21.11
+
+- Status: Implemented on the feature branch — focused Vulkan/DH world-load CI pending; target-hardware visual validation required
+- Target Minecraft version: 1.21.11, Fabric, Java 21; Distant Horizons 3.5.0 and Sodium 0.8.12
+- Subsystem: Vulkan renderer compatibility and Distant Horizons rendering API selection
+- Relevant source paths: `VkMixinPlugin.java`, `VulkanCompatibility.java`, `DistantHorizonsConfig.java`, and `VkGpuDevice.java`
+- Root cause: DH 3.5.0's selected OpenGL rendering path reaches a 1.21.11 lightmap hook which casts the active GPU texture to Minecraft's OpenGL-specific `GlTexture`. VantaBoost correctly supplies a backend-neutral `GpuTexture` implementation, `VkGpuTexture`, so the cast throws `ClassCastException`.
+- Research: DH 3.0.0-b added a Blaze3D rendering backend for Minecraft 1.21.11+. Its 1.21.11 configuration option is `renderingApi = "BLAZE_3D"` in `[client.advanced.graphics.experimental]`. This is distinct from `renderingEngine`; that newer engine selector is not changed here. DH's 1.21.11 compatibility guidance also recommends switching the rendering API to Blaze3D.
+- Mechanism: Before DH initializes its config, VantaBoost changes only the target `renderingApi` entry to `BLAZE_3D`. DH 3.5.0's Fabric `MixinLightTexture` unconditionally casts the same lightmap resource to `GlTexture` to call `glId()`, then separately passes it to `setLightmapGpuTexture(GpuTexture)`. VantaBoost's Mixin config runs at priority 900, before DH's default-priority config. During `shouldApplyMixin` preparation it removes only DH's GL-only `MixinLightTexture` from `MixinProcessor.pendingConfigs` before DH parses that config, then installs a replacement injection which forwards the actual backend-neutral `GpuTexture` without attempting the GL ID operation. The prior TOML value is saved separately and restored when DH/Iris/Sodium compatibility no longer permits the integration. Writes use a temporary file and atomic move where supported. Duplicate sections/keys and unknown enum values fail closed. Iris remains an explicit OpenGL-only guard.
+- Hypothesis: DH's 1.21.11 Blaze3D renderer will consume the forwarded `GpuTexture` from its `MinecraftRenderWrapper` and render with VantaBoost's `VkGpuDevice`.
+- Correctness constraints: Do not fabricate GL texture IDs or reinterpret Vulkan resources as `GlTexture`. Do not modify `renderingEngine`, other DH settings, or a user's explicit config beyond the one required key. Preserve the prior setting and restore it on fallback. If patching fails, keep VantaBoost's Vulkan mixins disabled.
+- Validation plan: Unit-test config editing/restoration and compatibility policy; load a singleplayer world with DH 3.5.0 and Sodium 0.8.12 on Mesa lavapipe with Vulkan validation enabled; assert DH is loaded, the config selects the Blaze3D API, the active GPU backend reports Vulkan, the game test completes, and the original `GlTexture` class-cast failure does not occur. Then verify visual correctness on an RTX 3060: LOD terrain, lightmap/day-night changes, depth overlap, transparency, fog, cloud/beacon rendering, resize, resource reload, and world transitions.
+- Benchmark results: None. This is a compatibility fix, not a measured performance optimization.
+- Rollback condition: Restore the previous compatibility gate if the Blaze3D API path still performs OpenGL-only texture casts, the Vulkan game test fails, or target-hardware rendering shows missing/corrupt LODs, lightmaps, depth, or transparency.
+- Decision: Pending CI and real-GPU validation; do not merge on compilation alone.
+
+---
+
 ### [VB-COMPAT-01] Negotiate Vulkan 1.2 compatibility and preserve OpenGL fallback
 
 - Status: Implemented on feature branch — CI compilation and automated validation pending; real-driver validation required
@@ -1042,3 +1060,16 @@ A genuine in-tree Vulkan backend is not a small mixin optimization. It requires 
 - Not verified: real GPUs, long sessions, non-flat terrain.
 - 26.1: Sodium 0.9.x changes the interfaces the terrain adapter implements (it does not compile), so it stays blocked.
 - Rollback: remove the version from `VulkanCompatibility.SUPPORTED_SODIUM_VERSIONS`.
+
+### [VB-DH-01] Keep Distant Horizons on OpenGL on Minecraft 1.21.11
+
+- Status: Implemented — policy tests added; CI and live Distant Horizons runtime verification pending
+- Target Minecraft version: 1.21.11, Fabric, Java 21
+- Subsystem: Vulkan backend compatibility selection and DH lightmap integration
+- Relevant source paths: `VkMixinPlugin.java`, `VulkanCompatibility.java`, `VulkanCompatibilityTest.java`, `VkGpuTexture.java`; user-provided `2027-01-02` crash log
+- Root cause: Distant Horizons 3.5.0's lightmap update handler casts the active texture to `net.minecraft.class_10868` (`GlTexture`). VantaBoost supplies `VkGpuTexture`, which extends Blaze3D's backend-neutral `GpuTexture`, not the OpenGL-only `GlTexture`. The user's log shows the resulting `ClassCastException` on the render thread after DH initializes.
+- Mechanism: Detect Fabric mod ID `distanthorizons` in `VkMixinPlugin.onLoad` and reject Vulkan before Minecraft window creation. This leaves the normal OpenGL window/device path active, allowing DH's current lightmap integration to receive the expected texture type. The test-only `vantaboost.vulkan.anySodium` override cannot bypass this rejection.
+- Correctness constraints: Do not fabricate an OpenGL texture ID for a Vulkan image or cast backend-specific resources. Keep DH installed and enabled on the OpenGL path. Do not describe this fallback as DH-on-Vulkan support.
+- Validation plan: Run backend JUnit tests and the repository's full Gradle build/CI. Then launch Minecraft 1.21.11 with DH 3.5.0 and VantaBoost installed, verify that the startup log reports the OpenGL fallback, enter a world, confirm the prior cast no longer occurs and LODs render, and repeat without DH to verify Vulkan selection remains available.
+- Benchmark results: None. This is a compatibility/correctness fallback, not a performance optimization; no FPS claim is made.
+- Rollback condition: Reconsider the gate only after the DH lightmap path accepts backend-neutral GPU textures and the live DH + Vulkan combination passes startup, world rendering, resource reload, world transition, and shutdown checks.
