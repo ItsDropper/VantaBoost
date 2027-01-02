@@ -28,12 +28,15 @@ public final class VkMixinPlugin implements IMixinConfigPlugin {
     @Override public void onLoad(String mixinPackage) {
         FabricLoader loader = FabricLoader.getInstance();
         boolean irisLoaded = loader.isModLoaded("iris");
+        boolean distantHorizonsLoaded = loader.isModLoaded("distanthorizons");
         String sodiumVersion = loader.getModContainer("sodium")
                 .map(container -> container.getMetadata().getVersion().getFriendlyString())
                 .orElse(null);
-        enabled = VulkanCompatibility.isBackendAllowed(irisLoaded, sodiumVersion);
+        enabled = VulkanCompatibility.isBackendAllowed(irisLoaded, distantHorizonsLoaded, sodiumVersion);
         if (irisLoaded) {
             LOGGER.info("Iris detected: keeping Minecraft on OpenGL so Iris shader packs remain available; Vulkan backend redirects are disabled.");
+        } else if (distantHorizonsLoaded) {
+            LOGGER.info("Distant Horizons detected: its Minecraft 1.21.11 lightmap integration requires an OpenGL GlTexture, which the VantaBoost Vulkan backend does not provide. Keeping Minecraft on OpenGL so Distant Horizons remains enabled.");
         } else if (sodiumVersion == null) {
             LOGGER.info("Sodium is not installed: Vulkan terrain integration is unavailable. Keeping Minecraft on OpenGL.");
         } else if (!VulkanCompatibility.isSupportedSodiumVersion(sodiumVersion)) {

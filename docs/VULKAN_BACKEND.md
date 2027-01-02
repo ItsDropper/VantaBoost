@@ -87,3 +87,11 @@ OpenGL remains the fallback. No backend switch may happen after the window/conte
 7. Compare identical scenes and settings using CPU frame time, GPU time, p50/p95/p99, 1% lows, utilization and frame pacing.
 
 Compilation alone does not establish correct rendering, and correct rendering alone does not establish an FPS gain.
+
+## Distant Horizons on Minecraft 1.21.11
+
+Distant Horizons is currently kept on the OpenGL renderer when it is installed alongside this backend on Minecraft 1.21.11. The compatibility check runs in the Vulkan Mixin plugin before Minecraft creates its window, so the Vulkan no-API window/device path is never selected and the normal OpenGL renderer remains active.
+
+The reason is a concrete texture-type boundary. In the 1.21.11 runtime, the failing Distant Horizons lightmap handler casts the active texture to Minecraft's OpenGL-specific `GlTexture` type (`net.minecraft.class_10868`). VantaBoost's `VkGpuTexture` implements Blaze3D's backend-neutral `GpuTexture` contract and is not a `GlTexture`. The user-provided 2027-01-02 crash log shows that exact `ClassCastException` in Distant Horizons 3.5.0's `updateLightTexture` handler.
+
+This is a safe coexistence fallback, **not Distant Horizons rendering through VantaBoost Vulkan**. Distant Horizons remains installed and uses its existing OpenGL integration. The Vulkan backend must not fabricate a GL texture handle or make a Vulkan image masquerade as an OpenGL texture. Remove this gate only after a renderer-neutral lightmap/resource integration is implemented and validated against the supported Distant Horizons versions.
