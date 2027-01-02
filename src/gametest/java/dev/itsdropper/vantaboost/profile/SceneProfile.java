@@ -32,7 +32,11 @@ public final class SceneProfile implements FabricClientGameTest {
     @Override
     public void runTest(ClientGameTestContext context) {
         if (Boolean.getBoolean("vantaboost.dhSmoke")) {
-            System.out.println("PROFILE skipping performance profile for focused Distant Horizons Vulkan smoke test");
+            System.out.println("PROFILE DH smoke: SceneProfile is entering a minimal world to complete its client game-test lifecycle");
+            try (TestSingleplayerContext ignored = context.worldBuilder().create()) {
+                context.waitTicks(2);
+            }
+            System.out.println("PROFILE DH smoke: SceneProfile lifecycle complete");
             return;
         }
         try (TestSingleplayerContext world = context.worldBuilder().create()) {
