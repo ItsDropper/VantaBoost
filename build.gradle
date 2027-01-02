@@ -61,6 +61,9 @@ if (providers.gradleProperty("vantaboostProfile").isPresent()) {
     dependencies {
         modImplementation "net.fabricmc.fabric-api:fabric-api:0.141.4+1.21.11"
         modRuntimeOnly "maven.modrinth:AANobbMI:" + providers.gradleProperty("sodiumVersion").getOrElse("NFkjnzWE") // 0.8.12 by default
+        if (providers.gradleProperty("vantaboostProfileDistantHorizons").isPresent()) {
+            modRuntimeOnly "maven.modrinth:uCdwusMi:ZanNAXDM" // Distant Horizons 3.5.0 for MC 1.21.11
+        }
     }
     tasks.matching { it.name == "runClientGameTest" }.configureEach {
         jvmArgs "-XX:FlightRecorderOptions=stackdepth=256"

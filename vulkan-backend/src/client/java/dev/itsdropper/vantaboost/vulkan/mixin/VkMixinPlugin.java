@@ -1,8 +1,11 @@
 package dev.itsdropper.vantaboost.vulkan.mixin;
 
+import java.io.IOException;
+import java.nio.file.Path;
 import java.util.List;
 import java.util.Set;
 
+import dev.itsdropper.vantaboost.vulkan.compat.DistantHorizonsConfig;
 import net.fabricmc.loader.api.FabricLoader;
 
 import org.objectweb.asm.Opcodes;
@@ -32,16 +35,42 @@ public final class VkMixinPlugin implements IMixinConfigPlugin {
         String sodiumVersion = loader.getModContainer("sodium")
                 .map(container -> container.getMetadata().getVersion().getFriendlyString())
                 .orElse(null);
-        enabled = VulkanCompatibility.isBackendAllowed(irisLoaded, distantHorizonsLoaded, sodiumVersion);
+
+        boolean dhBlaze3dApiConfigured = !distantHorizonsLoaded;
+        Path dhConfig = loader.getConfigDir().resolve("DistantHorizons.toml");
+        if (distantHorizonsLoaded && !irisLoaded && VulkanCompatibility.isSodiumVersionAllowed(sodiumVersion)) {
+            try {
+                dhBlaze3dApiConfigured = DistantHorizonsConfig.enableBlaze3dApi(dhConfig);
+                if (dhBlaze3dApiConfigured) {
+                    LOGGER.info("Distant Horizons detected: selected renderingApi=BLAZE_3D for Minecraft 1.21.11. DH will use Minecraft's backend-neutral Blaze3D GPU API.");
+                }
+            } catch (IOException error) {
+                dhBlaze3dApiConfigured = false;
+                LOGGER.error("Could not select Distant Horizons' Blaze3D rendering API; keeping Minecraft on OpenGL to avoid its GlTexture/Vulkan texture cast.", error);
+            }
+        } else {
+            try {
+                DistantHorizonsConfig.restore(dhConfig);
+            } catch (IOException error) {
+                LOGGER.warn("Could not restore the user's original Distant Horizons renderingApi setting", error);
+            }
+        }
+
+        enabled = VulkanCompatibility.isBackendAllowed(
+                irisLoaded, distantHorizonsLoaded, dhBlaze3dApiConfigured, sodiumVersion);
+
         if (irisLoaded) {
             LOGGER.info("Iris detected: keeping Minecraft on OpenGL so Iris shader packs remain available; Vulkan backend redirects are disabled.");
-        } else if (distantHorizonsLoaded) {
-            LOGGER.info("Distant Horizons detected: its Minecraft 1.21.11 lightmap integration requires an OpenGL GlTexture, which the VantaBoost Vulkan backend does not provide. Keeping Minecraft on OpenGL so Distant Horizons remains enabled.");
+        } else if (distantHorizonsLoaded && !dhBlaze3dApiConfigured) {
+            LOGGER.warn("Distant Horizons' Blaze3D rendering API could not be configured. Keeping Minecraft on OpenGL.");
         } else if (sodiumVersion == null) {
             LOGGER.info("Sodium is not installed: Vulkan terrain integration is unavailable. Keeping Minecraft on OpenGL.");
-        } else if (!VulkanCompatibility.isSupportedSodiumVersion(sodiumVersion)) {
+        } else if (!VulkanCompatibility.isSodiumVersionAllowed(sodiumVersion)) {
             LOGGER.warn("Unsupported Sodium version {} (VantaBoost Vulkan supports Sodium 0.8.12 to 0.8.15 on 1.21.11). Keeping Minecraft on OpenGL.", sodiumVersion);
+        } else if (distantHorizonsLoaded) {
+            LOGGER.info("Distant Horizons Blaze3D compatibility is enabled; VantaBoost may now select its Vulkan GpuDevice.");
         }
+
         if (enabled && System.getProperty("org.lwjgl.system.stackSize") == null) {
             System.setProperty("org.lwjgl.system.stackSize", "512");
         }

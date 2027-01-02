@@ -31,6 +31,10 @@ import net.fabricmc.fabric.api.client.gametest.v1.context.TestSingleplayerContex
 public final class SceneProfile implements FabricClientGameTest {
     @Override
     public void runTest(ClientGameTestContext context) {
+        if (Boolean.getBoolean("vantaboost.dhSmoke")) {
+            System.out.println("PROFILE skipping performance profile for focused Distant Horizons Vulkan smoke test");
+            return;
+        }
         try (TestSingleplayerContext world = context.worldBuilder().create()) {
             world.getClientWorld().waitForChunksRender();
             populate(world.getServer());

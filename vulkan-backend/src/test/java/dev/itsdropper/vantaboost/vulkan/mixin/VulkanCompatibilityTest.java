@@ -8,43 +8,45 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 class VulkanCompatibilityTest {
     @Test
     void keepsVulkanRedirectsDisabledWhenIrisIsInstalled() {
-        assertFalse(VulkanCompatibility.isBackendAllowed(true, false, "mc1.21.11-0.8.12"));
+        assertFalse(VulkanCompatibility.isBackendAllowed(true, false, false, "mc1.21.11-0.8.12"));
+        assertFalse(VulkanCompatibility.isBackendAllowed(true, true, true, "mc1.21.11-0.8.12"));
     }
 
     @Test
     void keepsVulkanDisabledWhenSodiumIsMissing() {
-        assertFalse(VulkanCompatibility.isBackendAllowed(false, false, null));
+        assertFalse(VulkanCompatibility.isBackendAllowed(false, false, false, null));
     }
 
     @Test
     void keepsVulkanDisabledForUnknownSodiumVersions() {
-        assertFalse(VulkanCompatibility.isBackendAllowed(false, false, "mc1.21.11-0.8.11"));
-        assertFalse(VulkanCompatibility.isBackendAllowed(false, false, "mc1.21.11-0.8.16"));
-        assertFalse(VulkanCompatibility.isBackendAllowed(false, false, "mc1.21.11-0.8.120"));
+        assertFalse(VulkanCompatibility.isBackendAllowed(false, false, false, "mc1.21.11-0.8.11"));
+        assertFalse(VulkanCompatibility.isBackendAllowed(false, false, false, "mc1.21.11-0.8.16"));
+        assertFalse(VulkanCompatibility.isBackendAllowed(false, false, false, "mc1.21.11-0.8.120"));
     }
 
     @Test
-    void allowsOnlyTestedSodiumVersions() {
-        assertTrue(VulkanCompatibility.isBackendAllowed(false, false, "mc1.21.11-0.8.12"));
-        assertTrue(VulkanCompatibility.isBackendAllowed(false, false, "0.8.12"));
-        assertTrue(VulkanCompatibility.isBackendAllowed(false, false, "0.8.12+mc1.21.11"));
-        assertTrue(VulkanCompatibility.isBackendAllowed(false, false, "0.8.13+mc1.21.11"));
-        assertTrue(VulkanCompatibility.isBackendAllowed(false, false, "mc1.21.11-0.8.14"));
-        assertTrue(VulkanCompatibility.isBackendAllowed(false, false, "0.8.15+mc1.21.11"));
+    void allowsOnlyTestedSodiumVersionsWithoutDistantHorizons() {
+        assertTrue(VulkanCompatibility.isBackendAllowed(false, false, false, "mc1.21.11-0.8.12"));
+        assertTrue(VulkanCompatibility.isBackendAllowed(false, false, false, "0.8.12"));
+        assertTrue(VulkanCompatibility.isBackendAllowed(false, false, false, "0.8.12+mc1.21.11"));
+        assertTrue(VulkanCompatibility.isBackendAllowed(false, false, false, "0.8.13+mc1.21.11"));
+        assertTrue(VulkanCompatibility.isBackendAllowed(false, false, false, "mc1.21.11-0.8.14"));
+        assertTrue(VulkanCompatibility.isBackendAllowed(false, false, false, "0.8.15+mc1.21.11"));
     }
 
     @Test
-    void keepsVulkanDisabledWhenDistantHorizonsIsInstalled() {
-        assertFalse(VulkanCompatibility.isBackendAllowed(false, true, "mc1.21.11-0.8.15"));
-        assertFalse(VulkanCompatibility.isBackendAllowed(false, true, null));
+    void allowsDistantHorizonsOnlyWhenBlaze3dApiWasSuccessfullyConfigured() {
+        assertFalse(VulkanCompatibility.isBackendAllowed(false, true, false, "mc1.21.11-0.8.15"));
+        assertTrue(VulkanCompatibility.isBackendAllowed(false, true, true, "mc1.21.11-0.8.15"));
     }
 
     @Test
-    void testOnlySodiumOverrideCannotBypassDistantHorizonsCompatibility() {
+    void sodiumTestOverrideDoesNotBypassDistantHorizonsConfigurationRequirement() {
         String previous = System.getProperty("vantaboost.vulkan.anySodium");
         try {
             System.setProperty("vantaboost.vulkan.anySodium", "true");
-            assertFalse(VulkanCompatibility.isBackendAllowed(false, true, "mc1.21.11-0.8.15"));
+            assertFalse(VulkanCompatibility.isBackendAllowed(false, true, false, "mc1.21.11-0.8.15-beta.1"));
+            assertTrue(VulkanCompatibility.isBackendAllowed(false, true, true, "mc1.21.11-0.8.15-beta.1"));
         } finally {
             if (previous == null) {
                 System.clearProperty("vantaboost.vulkan.anySodium");
@@ -56,6 +58,6 @@ class VulkanCompatibilityTest {
 
     @Test
     void rejectsPrereleaseVersionsUntilTheirAbiIsValidated() {
-        assertFalse(VulkanCompatibility.isBackendAllowed(false, false, "mc1.21.11-0.8.12-beta.1"));
+        assertFalse(VulkanCompatibility.isBackendAllowed(false, false, false, "mc1.21.11-0.8.12-beta.1"));
     }
 }

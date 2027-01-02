@@ -90,8 +90,15 @@ Compilation alone does not establish correct rendering, and correct rendering al
 
 ## Distant Horizons on Minecraft 1.21.11
 
-Distant Horizons is currently kept on the OpenGL renderer when it is installed alongside this backend on Minecraft 1.21.11. The compatibility check runs in the Vulkan Mixin plugin before Minecraft creates its window, so the Vulkan no-API window/device path is never selected and the normal OpenGL renderer remains active.
+Distant Horizons 3.0.0-b added a Blaze3D rendering backend for Minecraft 1.21.11 and newer. On 1.21.11, the setting to select it is **`renderingApi = "BLAZE_3D"`** in `[client.advanced.graphics.experimental]`. Do not change `renderingEngine`: that is a separate setting, and the Blaze3D rendering-engine option is intended for the newer 26.x versions.
 
-The reason is a concrete texture-type boundary. In the 1.21.11 runtime, the failing Distant Horizons lightmap handler casts the active texture to Minecraft's OpenGL-specific `GlTexture` type (`net.minecraft.class_10868`). VantaBoost's `VkGpuTexture` implements Blaze3D's backend-neutral `GpuTexture` contract and is not a `GlTexture`. The user-provided 2027-01-02 crash log shows that exact `ClassCastException` in Distant Horizons 3.5.0's `updateLightTexture` handler.
+When Distant Horizons is installed, VantaBoost's Mixin plugin updates only that `renderingApi` value before DH loads its configuration. This routes DH through Minecraft's backend-neutral Blaze3D GPU API, which is the interface implemented by VantaBoost's `VkGpuDevice`. DH can therefore work with `VkGpuTexture` rather than entering its OpenGL-specific `GlTexture` lightmap path that caused the user's 2027-01-02 crash.
 
-This is a safe coexistence fallback, **not Distant Horizons rendering through VantaBoost Vulkan**. Distant Horizons remains installed and uses its existing OpenGL integration. The Vulkan backend must not fabricate a GL texture handle or make a Vulkan image masquerade as an OpenGL texture. Remove this gate only after a renderer-neutral lightmap/resource integration is implemented and validated against the supported Distant Horizons versions.
+The original setting is backed up as `DistantHorizons.toml.vantaboost-rendering-api.bak` and restored when the integration is no longer active. Existing DH settings and the separate `renderingEngine` option are left alone. If Iris is installed, or if the config cannot be updated safely, VantaBoost keeps Minecraft on OpenGL. The config editor rejects duplicate target sections/keys rather than guessing which setting to alter.
+
+References:
+- [DH 3.0.0-b changelog: Blaze3D backend for MC 1.21.11+](https://modrinth.com/mod/distanthorizons/changelog?g=1.21.11)
+- [DH issue #1227: use the Blaze3D rendering API on MC 1.21.11](https://gitlab.com/distant-horizons-team/distant-horizons/-/work_items/1227)
+- [DH 3.5.0 sample config and option descriptions](https://github.com/UpperMoon0/Inventors/blob/main/config/DistantHorizons.toml)
+
+A dedicated CI job now loads a singleplayer world with Distant Horizons 3.5.0, Sodium 0.8.12, and VantaBoost's software Vulkan path. This verifies configuration selection, DH mod loading, the Vulkan device selection, and absence of the original class-cast failure. A passing software-Vulkan run is still not a substitute for in-game visual validation on the target RTX hardware; no FPS gain is claimed.

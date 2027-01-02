@@ -15,14 +15,18 @@ final class VulkanCompatibility {
     private VulkanCompatibility() {
     }
 
-    static boolean isBackendAllowed(boolean irisLoaded, boolean distantHorizonsLoaded, String sodiumVersion) {
-        // DH's 1.21.11 lightmap hook casts the active texture to GlTexture. The Vulkan
-        // backend supplies a backend-neutral GpuTexture, so selecting Vulkan would crash
-        // during world rendering. Keep DH on the known-compatible OpenGL path until a
-        // renderer-neutral DH integration is implemented and validated.
-        if (irisLoaded || distantHorizonsLoaded) return false;
+    static boolean isBackendAllowed(boolean irisLoaded, boolean distantHorizonsLoaded,
+                                    boolean distantHorizonsBlaze3dApiConfigured, String sodiumVersion) {
+        // Iris requires DH's OpenGL integration. Without it, DH 3.5.0's 1.21.11
+        // lightmap hook casts the active texture to GlTexture and crashes when
+        // VantaBoost supplies its backend-neutral Vulkan GpuTexture.
+        if (irisLoaded || distantHorizonsLoaded && !distantHorizonsBlaze3dApiConfigured) {
+            return false;
+        }
+        return isSodiumVersionAllowed(sodiumVersion);
+    }
 
-        // anySodium is for the compatibility CI run only: it tries a Sodium release before it is allowed.
+    static boolean isSodiumVersionAllowed(String sodiumVersion) {
         return isSupportedSodiumVersion(sodiumVersion)
                 || sodiumVersion != null && Boolean.getBoolean("vantaboost.vulkan.anySodium");
     }
