@@ -42,6 +42,10 @@ public final class DistantHorizonsVulkanSmoke implements FabricClientGameTest {
                 if (!"Vulkan".equalsIgnoreCase(backend)) {
                     throw new IllegalStateException("Expected VantaBoost Vulkan, got " + backend);
                 }
+                if (!Boolean.getBoolean("vantaboost.dh.lightmap.bridge")) {
+                    throw new IllegalStateException("Distant Horizons never received the backend-neutral Minecraft GpuTexture");
+                }
+                System.out.println("PROFILE DH lightmap bridge active");
                 reportDistantHorizonsPipelines();
             });
             System.out.println("PROFILE DH smoke: taking screenshot");
