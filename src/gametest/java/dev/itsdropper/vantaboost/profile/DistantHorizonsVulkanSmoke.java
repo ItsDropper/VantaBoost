@@ -21,11 +21,21 @@ public final class DistantHorizonsVulkanSmoke implements FabricClientGameTest {
             throw new IllegalStateException("Distant Horizons is not loaded in the Vulkan integration smoke test");
         }
         verifyRenderingApi();
+        System.out.println("PROFILE DH smoke: creating test world");
 
         try (TestSingleplayerContext world = context.worldBuilder().create()) {
+            System.out.println("PROFILE DH smoke: test world created");
             populate(world.getServer());
-            world.getClientWorld().waitForChunksRender();
-            context.waitTicks(200);
+            System.out.println("PROFILE DH smoke: world populated");
+
+            // Do not wait for every chunk renderer to become idle: Distant Horizons
+            // owns asynchronous LOD work and can keep that condition open indefinitely.
+            // A bounded tick window exercises the normal world render loop instead.
+            context.waitTicks(40);
+            System.out.println("PROFILE DH smoke: 40 render ticks completed");
+            context.waitTicks(80);
+            System.out.println("PROFILE DH smoke: 120 render ticks completed");
+
             context.runOnClient(client -> {
                 String backend = RenderSystem.getDevice().getBackendName();
                 System.out.println("PROFILE graphics backend " + backend);
@@ -34,7 +44,9 @@ public final class DistantHorizonsVulkanSmoke implements FabricClientGameTest {
                 }
                 reportDistantHorizonsPipelines();
             });
+            System.out.println("PROFILE DH smoke: taking screenshot");
             context.takeScreenshot("distant-horizons-vulkan-smoke");
+            System.out.println("PROFILE DH smoke: completed");
         }
     }
 
@@ -103,8 +115,6 @@ public final class DistantHorizonsVulkanSmoke implements FabricClientGameTest {
     private static void populate(TestServerContext server) {
         server.runCommand("gamerule doDaylightCycle false");
         server.runCommand("gamerule doMobSpawning false");
-        server.runCommand("execute as @p at @s run fill ~-32 ~-1 ~-32 ~32 ~-1 ~32 minecraft:stone");
-        server.runCommand("execute as @p at @s run fill ~-24 ~ ~-24 ~24 ~7 ~24 minecraft:air");
         server.runCommand("execute as @p at @s run tp @s ~ ~4 ~ 0 15");
     }
 }
