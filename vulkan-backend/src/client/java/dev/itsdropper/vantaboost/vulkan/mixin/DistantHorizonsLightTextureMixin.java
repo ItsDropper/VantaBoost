@@ -55,8 +55,7 @@ public abstract class DistantHorizonsLightTextureMixin {
                 throw new IllegalStateException("Distant Horizons SingletonInjector is not initialized");
             }
 
-            Method get = injectorType.getDeclaredMethod("get", Class.class);
-            get.setAccessible(true);
+            Method get = injectorType.getMethod("get", Class.class);
             Object wrapper = get.invoke(injector, wrapperType);
             if (wrapper == null) {
                 throw new IllegalStateException("Distant Horizons MinecraftRenderWrapper is not bound");
@@ -71,6 +70,7 @@ public abstract class DistantHorizonsLightTextureMixin {
                 vantaboost$loggedSuccess = true;
             }
         } catch (ReflectiveOperationException | RuntimeException error) {
+            System.clearProperty("vantaboost.dh.lightmap.bridge");
             if (!vantaboost$loggedFailure) {
                 VANTABOOST_LOGGER.error("Could not forward the DH lightmap through its backend-neutral GpuTexture API.", error);
                 vantaboost$loggedFailure = true;
