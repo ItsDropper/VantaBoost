@@ -100,8 +100,13 @@ jobs:
             -PsodiumVersion=NFkjnzWE \
             -PvantaboostProfileArgs="-Dvantaboost.vulkan.allowSoftware=true -Dvantaboost.vulkan.anySodium=true -Dvantaboost.vulkan.validate=true -Dvantaboost.dhSmoke=true" \
             2>&1 | tee run.log | grep -E "PROFILE|BUILD|Exception|Mixin|error:|ulkan|Horizons|VUID" || true
+          grep -q "DH Vulkan bridge: removed client.MixinLightTexture" run.log
+          grep -q "DH lightmap bridge active: forwarded Minecraft GpuTexture directly" run.log
           grep -q "PROFILE DH rendering API BLAZE_3D" run.log
           grep -q "PROFILE graphics backend Vulkan" run.log
+          grep -q "PROFILE DH lightmap bridge active" run.log
+          grep -q "PROFILE DH Vulkan pipeline IDs:" run.log
+          grep -q "PROFILE DH smoke: completed" run.log
           grep -q "BUILD SUCCESSFUL" run.log
           ! grep -q "ClassCastException" run.log
       - name: Upload Distant Horizons Vulkan log
