@@ -16,6 +16,9 @@ class VulkanCompatibilityTest {
     void allowsOnlyTheExactDistantHorizonsVersionValidatedByTheRuntimeJob() {
         assertTrue(VulkanCompatibility.isSupportedDistantHorizonsVersion("3.5.0"));
         assertTrue(VulkanCompatibility.isSupportedDistantHorizonsVersion("3.5.0+mc1.21.11"));
+        assertTrue(VulkanCompatibility.isSupportedDistantHorizonsVersion("3.5.0-1.21.11"));
+        assertTrue(VulkanCompatibility.isSupportedDistantHorizonsVersion("3.5.0-1.21.11+fabric"));
+        assertFalse(VulkanCompatibility.isSupportedDistantHorizonsVersion("3.5.0-beta.1"));
         assertFalse(VulkanCompatibility.isSupportedDistantHorizonsVersion("3.4.0"));
         assertFalse(VulkanCompatibility.isSupportedDistantHorizonsVersion("3.5.1"));
         assertFalse(VulkanCompatibility.isSupportedDistantHorizonsVersion("4.0.0"));

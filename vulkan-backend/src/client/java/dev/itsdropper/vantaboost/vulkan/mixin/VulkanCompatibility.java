@@ -34,7 +34,8 @@ final class VulkanCompatibility {
         String normalized = distantHorizonsVersion.trim();
         return normalized.equals(SUPPORTED_DH_VERSION)
                 || normalized.startsWith(SUPPORTED_DH_VERSION + "+")
-                || normalized.startsWith(SUPPORTED_DH_VERSION + "-");
+                || normalized.equals(SUPPORTED_DH_VERSION + "-1.21.11")
+                || normalized.startsWith(SUPPORTED_DH_VERSION + "-1.21.11+");
     }
 
     static boolean isSodiumVersionAllowed(String sodiumVersion) {
